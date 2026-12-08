@@ -108,10 +108,17 @@ export function validateWordPressCredentials(
       "The configured WordPress site URL is not a valid URL.",
     );
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
+  const isLoopback =
+    url.hostname === "localhost" ||
+    url.hostname === "127.0.0.1" ||
+    url.hostname === "[::1]" ||
+    url.hostname === "::1";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback)) {
+    // Basic auth over plain http would send the application password in
+    // cleartext; only loopback development sites may use http.
     throw new WordPressClientError(
       "WORDPRESS_NOT_CONFIGURED",
-      "The configured WordPress site URL must use http or https.",
+      "The configured WordPress site URL must use https (http is allowed only for localhost).",
     );
   }
   if (url.username || url.password) {

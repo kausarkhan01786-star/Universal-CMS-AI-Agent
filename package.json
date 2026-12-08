@@ -1,8 +1,8 @@
-﻿{
+{
   "name": "squarespace-mcp-server",
   "version": "0.1.0",
   "private": true,
-  "description": "Universal CMS AI Agent: An AI-powered, multi-CMS website automation platform. (Currently: Squarespace only)",
+  "description": "Universal CMS AI Agent: capability-driven, connection-bound MCP server for operating Squarespace, WordPress, Wix, Webflow, and Shopify sites with plan/approve/execute/verify safety. Pre-1.0; adapters mock-verified, live validation pending.",
   "engines": {
     "node": ">=20"
   },
@@ -28,5 +28,28 @@
     "node-gyp": "11.1.0",
     "tsx": "^4.19.3",
     "typescript": "^5.8.3"
-  }
+  },
+  "keywords": [
+    "mcp",
+    "ai-agent",
+    "cms",
+    "squarespace",
+    "wordpress",
+    "wix",
+    "webflow",
+    "shopify",
+    "automation"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kausarkhan01786-star/Universal-CMS-AI-Agent.git"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "examples",
+    "scripts/live-test.mjs",
+    "README.md",
+    "CHANGELOG.md"
+  ]
 }

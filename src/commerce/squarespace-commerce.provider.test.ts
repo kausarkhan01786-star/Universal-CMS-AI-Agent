@@ -275,3 +275,17 @@ test("does not include response bodies or credentials in API errors", async () =
       error.message !== "secret-api-key private response",
   );
 });
+
+test("commerce API requests refuse redirects so the API key cannot leak", async () => {
+  let seenRedirect: string | undefined;
+  const provider = new SquarespaceCommerceProvider({
+apiKey: "fake" + "-key",
+    expectedSiteId: "api-site-1",
+    fetchImpl: async (_input, init) => {
+      seenRedirect = init?.redirect;
+      return new Response(JSON.stringify(siteIdentity), { status: 200 });
+    },
+  });
+  await provider.verifyWebsite("api-site-1", websiteUrl);
+  assert.equal(seenRedirect, "error");
+});

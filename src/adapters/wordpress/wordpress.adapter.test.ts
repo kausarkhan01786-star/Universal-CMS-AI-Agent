@@ -21,6 +21,7 @@ import { SharedBrowserRuntime } from "../../runtime/shared-browser-runtime.js";
 import { runAdapterConformance } from "../conformance/conformance.js";
 import { WordPressConnectionAdapter } from "./wordpress-connection.adapter.js";
 import {
+  validateWordPressCredentials,
   WordPressClientError,
   type WordPressCredentials,
 } from "./wordpress-client.js";
@@ -670,4 +671,22 @@ test("WordPress adapter passes the conformance suite (mocked, not live)", async 
     await runtime.shutdown().catch(() => undefined);
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("WordPress credentials require https except on loopback", () => {
+  const base = { username: "editor", applicationPassword: FAKE_PASSWORD };
+  assert.throws(
+    () => validateWordPressCredentials({ ...base, siteUrl: "http://example.com" }),
+    (error: unknown) =>
+      error instanceof WordPressClientError &&
+      error.code === "WORDPRESS_NOT_CONFIGURED",
+  );
+  assert.equal(
+    validateWordPressCredentials({ ...base, siteUrl: "http://127.0.0.1:8080" }).siteUrl,
+    "http://127.0.0.1:8080",
+  );
+  assert.equal(
+    validateWordPressCredentials({ ...base, siteUrl: "https://example.com/" }).siteUrl,
+    "https://example.com",
+  );
 });

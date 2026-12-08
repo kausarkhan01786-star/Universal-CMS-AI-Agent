@@ -29,7 +29,13 @@ const SAFE_ERROR_NAMES = new Set([
   "TypeError",
 ]);
 
+/** LOG_LEVEL=error suppresses info diagnostics; anything else keeps them. */
+function infoEnabled(): boolean {
+  return process.env.LOG_LEVEL?.trim().toLowerCase() !== "error";
+}
+
 export function logInfo(event: string, fields: object = {}): void {
+  if (!infoEnabled()) return;
   writeDiagnostic("info", event, fields);
 }
 

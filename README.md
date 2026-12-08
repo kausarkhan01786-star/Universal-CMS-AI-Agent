@@ -44,6 +44,57 @@ cp .env.example .env
 The MCP server uses stdio transport. Browser contexts launch only when a
 browser or connection tool needs them, not simply because the MCP process starts.
 
+## Quickstart
+
+```sh
+git clone https://github.com/kausarkhan01786-star/Universal-CMS-AI-Agent.git
+cd Universal-CMS-AI-Agent
+npm install
+npm run build
+npx playwright install chromium   # Squarespace browser adapter only
+```
+
+Register the stdio server with your MCP host (example shape; adapt the
+path and env to your host):
+
+```json
+{
+  "mcpServers": {
+    "universal-cms-ai-agent": {
+      "command": "node",
+      "args": ["/absolute/path/to/Universal-CMS-AI-Agent/dist/index.js"],
+      "env": {
+        "WORDPRESS_SITE_URL": "https://example.com",
+        "WORDPRESS_USERNAME": "editor",
+        "WORDPRESS_APPLICATION_PASSWORD": "<application-password>"
+      }
+    }
+  }
+}
+```
+
+Squarespace needs no env credentials: create a connection with the
+`create_connection` tool, run `connect_connection`, log in manually in
+the visible browser, then `validate_connection` and
+`select_connection`. API adapters (WordPress/Wix/Webflow/Shopify) read
+credentials from the server environment — see
+[docs/configuration.md](docs/configuration.md) for every variable,
+defaults, and least-privilege guidance.
+
+Prove the Squarespace flow end to end on a test site with the
+one-command live-test driver (never publishes, aborts on wrong site):
+
+```sh
+node scripts/live-test.mjs --site your-test-site.squarespace.com --dry-run
+node scripts/live-test.mjs --site your-test-site.squarespace.com
+```
+
+Current truthful status: five adapters implemented and mock-verified,
+**none live-verified yet**. See
+[docs/capability-matrix.md](docs/capability-matrix.md),
+[docs/security-review.md](docs/security-review.md), and
+[docs/definition-of-done.md](docs/definition-of-done.md).
+
 ## VS Code MCP registration
 
 The workspace configuration at `.vscode/mcp.json` starts the compiled server

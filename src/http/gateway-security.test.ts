@@ -296,3 +296,13 @@ test("authorizeRequest: valid IPv6 loopback request passes", () => {
   assert.equal(sec.authorizeRequest(req, res), true);
   assert.equal(statusCode(), 0);
 });
+
+test("empty or whitespace gateway token means not configured, not an empty credential", () => {
+  for (const authToken of ["", "   "]) {
+    const sec = new GatewaySecurity({ authToken });
+    const req = fakeRequest({ remoteAddress: "127.0.0.1", host: "127.0.0.1:3000" });
+    const { res, statusCode } = fakeResponse();
+    assert.equal(sec.authorizeRequest(req, res), true);
+    assert.equal(statusCode(), 0);
+  }
+});

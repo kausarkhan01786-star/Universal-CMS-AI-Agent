@@ -57,3 +57,24 @@ test("writes sanitized application diagnostics to stderr and leaves stdout untou
   assert.equal(stderrChunks.join("").includes("browser-profile"), false);
   assert.equal(stderrChunks.join("").includes("password"), false);
 });
+
+test("LOG_LEVEL=error suppresses info diagnostics but keeps errors", () => {
+  const originalStderrWrite = process.stderr.write;
+  const originalLevel = process.env.LOG_LEVEL;
+  const stderrChunks: string[] = [];
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderrChunks.push(chunk.toString());
+    return true;
+  }) as typeof process.stderr.write;
+  process.env.LOG_LEVEL = "error";
+  try {
+    logInfo("suppressed_info", { operation: "inspect_page" });
+    logError("kept_error", new Error("boom"), { toolName: "list_pages" });
+  } finally {
+    process.stderr.write = originalStderrWrite;
+    if (originalLevel === undefined) delete process.env.LOG_LEVEL;
+    else process.env.LOG_LEVEL = originalLevel;
+  }
+  assert.equal(stderrChunks.length, 1);
+  assert.equal(JSON.parse(stderrChunks[0]!).event, "kept_error");
+});

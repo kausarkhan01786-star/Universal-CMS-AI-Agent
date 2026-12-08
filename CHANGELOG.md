@@ -1,0 +1,72 @@
+# Changelog
+
+All notable changes to Universal CMS AI Agent. Dates are commit dates.
+Nothing here has been published as a package or release; the project is
+still pre-1.0 and no adapter is live-verified yet.
+
+## Unreleased — proposed version 0.2.0
+
+Version proposal: bump `0.1.0` → `0.2.0` when Milestone 5 live
+validation passes. Do not publish until then; keep `private: true`.
+
+### Milestone 10 — hardening (2026-12-08)
+- Security review with fixes: WordPress requires https (loopback
+  excepted), Squarespace Commerce client refuses redirects, empty
+  gateway token no longer a valid credential, `PORT` validated,
+  `LOG_LEVEL=error` implemented, `.env.example` placeholders only.
+- Docs: configuration reference, security review, definition-of-done
+  audit, Linux CI proposal, README quickstart.
+
+### Milestone 9 — Shopify adapter (2026-12-08, `16c8c06`)
+- GraphQL Admin API adapter: store identity, product/collection/page/
+  menu discovery and inspection, approval-bound draft product/page
+  create/update, separately approved publishing. Mock-verified only.
+
+### Milestone 8 — Wix + Webflow adapters (2026-12-08, `55427e2`)
+- Feasibility study with honest capability ceilings. Wix draft-shadow
+  collection items; Webflow Data API v2 draft items with separately
+  approved publishing. Mock-verified only.
+
+### Milestone 5 — live-test driver (2026-12-08, `459e403`)
+- One-command MCP live-test driver (`scripts/live-test.mjs`) with site
+  guard, terminal approval, verification, and redacted JSON report.
+  Live run on a real Squarespace test site still pending.
+- Windows install fixes: paths with spaces, native addon skipped when
+  Visual Studio is unavailable, stale writer-lock recovery (`26e9f08`).
+
+### Milestone 7 — WordPress adapter (2026-12-08, `ce8c6c9`)
+- REST adapter with Application Password auth, principal verification,
+  discovery/inspection, approval-bound drafts, separate publish
+  approval, credential redaction. Mock-verified only.
+
+### Milestone 6 — adapter SDK + conformance (2026-12-08, `8d330b5`)
+- CMS-neutral SDK contracts, probe-based conformance suite, registry
+  distinguishes MCP tools from workflow actions.
+
+### Milestone 5 prep — capability matrix (2026-12-08, `004aaf0`)
+- Truthful capability matrix, live test plan, README overclaim fixes.
+
+### Milestone 4 — connection-bound execution (2026-12-08, `c207fe6`)
+- Approval fingerprint binds connection + CMS + epoch; mutation,
+  workflow, edit-plan, and settings-planning tools execute on the
+  selected connection runtime; stale context stops dependent tasks.
+
+### Milestone 3 — identity propagation (2026-12-08, `58c74ab`)
+- 45 discovery/inspection tools bound to immutable connection context;
+  connection-scoped website-map cache; legacy mutation guard.
+
+### Milestone 2 — connection UX (2026-12-08, `9baffa8`)
+- Explicit `cms` on create (fail-closed), remove/reconnect flows,
+  MCP lifecycle tests.
+
+### Portability (2026-12-08, `671194c`)
+- Install and entrypoint tests work off Windows.
+
+### Milestone 1 — connection foundation (2026-12-01, `a512b70`)
+- Squarespace connection lifecycle, epochs, profile isolation, writer
+  lock, redacted responses.
+
+### Earlier (2026-11-13 – 2026-12-01)
+- Core MCP server, browser profile ownership, HTTP gateway security,
+  Windows native single-instance ownership addon + CI, reconnaissance,
+  workflow engine, guarded edit plans, hero section workflow.

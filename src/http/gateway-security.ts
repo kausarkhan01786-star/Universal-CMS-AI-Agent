@@ -11,9 +11,11 @@ export class GatewaySecurity {
   private readonly allowLocalhost: boolean;
 
   constructor(options: GatewaySecurityOptions = {}) {
-    const rawToken = options.authToken ?? process.env.MCP_GATEWAY_TOKEN?.trim() ?? undefined;
-    // Store as Buffer for timing-safe comparison; undefined when no token is configured.
-    this.authToken = rawToken !== undefined ? Buffer.from(rawToken, "utf8") : undefined;
+    const rawToken = (options.authToken ?? process.env.MCP_GATEWAY_TOKEN)?.trim();
+    // Store as Buffer for timing-safe comparison; undefined when no token is
+    // configured. An empty/whitespace token means "not configured", never a
+    // valid empty credential.
+    this.authToken = rawToken ? Buffer.from(rawToken, "utf8") : undefined;
     this.allowLocalhost = options.allowLocalhostHostHeader ?? true;
   }
 

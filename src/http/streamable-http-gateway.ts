@@ -49,7 +49,7 @@ export class StreamableHttpGateway {
 
   constructor(private readonly options: StreamableHttpGatewayOptions = {}) {
     this.host = options.host ?? "127.0.0.1";
-    this.port = options.port ?? (process.env.PORT ? parseInt(process.env.PORT, 10) : 3000);
+    this.port = options.port ?? parsePort(process.env.PORT);
     this.security = new GatewaySecurity(options.security);
     this.drainTimeoutMs = options.drainTimeoutMs ?? 5000;
     this.maxGlobalSessions = options.maxGlobalSessions ?? 10;
@@ -423,4 +423,14 @@ export class StreamableHttpGateway {
     this.isStopped = true;
     logInfo("http_mcp_gateway_stopped");
   }
+}
+
+/** PORT must be a valid TCP port; invalid values fail fast at startup. */
+function parsePort(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 3000;
+  const port = Number(raw);
+  if (!Number.isSafeInteger(port) || port < 0 || port > 65535) {
+    throw new RangeError("PORT must be an integer between 0 and 65535.");
+  }
+  return port;
 }

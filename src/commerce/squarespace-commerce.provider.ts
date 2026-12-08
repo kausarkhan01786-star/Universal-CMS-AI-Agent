@@ -209,6 +209,9 @@ export class SquarespaceCommerceProvider implements CommerceProvider {
           "User-Agent": USER_AGENT,
         },
         signal,
+        // Never follow redirects with the API key attached; the origin is
+        // pinned and a redirect is treated as a failed request.
+        redirect: "error",
       });
     } catch (error) {
       if (execution?.signal.aborted) throw stopReasonFromSignal(execution.signal);
