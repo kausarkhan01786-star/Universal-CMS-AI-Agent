@@ -52,7 +52,7 @@ export async function buildNative() {
       ".bin",
       process.platform === "win32" ? "node-gyp.cmd" : "node-gyp"
     );
-    const installCmd = existsSync(nodeGypBin) ? nodeGypBin : "npx node-gyp";
+    const installCmd = existsSync(nodeGypBin) ? `"${nodeGypBin}"` : "npx node-gyp";
     const installResult = spawnSync(
       installCmd,
       ["install", TARGET_NODE_VERSION, "--arch=x64"],
@@ -91,7 +91,9 @@ export async function buildNative() {
     process.platform === "win32" ? "node-gyp.cmd" : "node-gyp"
   );
 
-  const command = existsSync(nodeGypBin) ? nodeGypBin : "npx node-gyp";
+  // Quote the path: install directories may contain spaces
+  // (e.g. C:\Users\KAUSAR MIA\...), which cmd.exe would otherwise split.
+  const command = existsSync(nodeGypBin) ? `"${nodeGypBin}"` : "npx node-gyp";
 
   console.log(`[native-build] Executing: ${command} rebuild --arch=x64 --dist-url=https://nodejs.org/dist`);
   const buildResult = spawnSync(
@@ -107,13 +109,20 @@ export async function buildNative() {
   );
 
   if (buildResult.status !== 0) {
-    console.error(`\n[native-build] BUILD FAILED with exit code ${buildResult.status}.`);
-    console.error(
-      "[native-build] Cause: MSVC compiler, Windows SDK, or Visual Studio Build Tools are unavailable on this system.\n" +
-      "[native-build] Notice: The local developer machine does not require Visual Studio Build Tools.\n" +
-      "[native-build] Addon compilation and tests are executed on GitHub Actions windows-2022 runners."
-    );
-    process.exit(buildResult.status ?? 1);
+    const message =
+      `[native-build] Native addon build failed with exit code ${buildResult.status}. ` +
+      "MSVC compiler, Windows SDK, or Visual Studio Build Tools may be unavailable on this system.";
+    if (process.env.REQUIRE_NATIVE_BUILD === "1" || process.env.CI) {
+      console.error(`\n${message}`);
+      process.exit(buildResult.status ?? 1);
+    }
+    // The local developer/user machine does not require Visual Studio Build
+    // Tools: the addon is compiled and tested on GitHub Actions
+    // windows-2022 runners (which set REQUIRE_NATIVE_BUILD=1). Skipping
+    // here keeps `npm install` working for end users.
+    console.log(`\n${message}`);
+    console.log("[native-build] Skipping native addon; continuing without it.");
+    return;
   }
 
   const binaryPath = resolve(process.cwd(), "build", "Release", "instance_ownership.node");

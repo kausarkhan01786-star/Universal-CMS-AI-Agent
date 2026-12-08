@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { CMS_IDS } from "../capabilities/capability-types.js";
+import { acquireWriterLock } from "../utils/writer-lock.js";
 import {
   CONNECTION_STATUSES,
   ConnectionRegistryError,
@@ -79,9 +80,7 @@ export class JsonFileConnectionMetadataStore implements ConnectionMetadataStore 
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const canonicalDirectory = await realpath(directory);
       lockPath = join(canonicalDirectory, ".universal-cms-agent-connections.writer-lock");
-      lockHandle = await open(lockPath, "wx", 0o600);
-      await lockHandle.writeFile(lockContents, "utf8");
-      await lockHandle.sync();
+      lockHandle = await acquireWriterLock(lockPath, lockContents);
     } catch {
       if (lockHandle) {
         await lockHandle.close().catch(() => undefined);

@@ -3,6 +3,7 @@ import { mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promise
 import { dirname, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { ConnectionRegistryError } from "../../connections/connection-types.js";
+import { acquireWriterLock } from "../../utils/writer-lock.js";
 
 export interface LegacyProfileBinding {
   readonly connectionId: string;
@@ -43,9 +44,7 @@ export class JsonLegacyProfileBindingStore implements LegacyProfileBindingStore 
 
     try {
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      lockHandle = await open(lockPath, "wx", 0o600);
-      await lockHandle.writeFile(lockContents, "utf8");
-      await lockHandle.sync();
+      lockHandle = await acquireWriterLock(lockPath, lockContents);
     } catch {
       if (lockHandle) {
         await lockHandle.close().catch(() => undefined);

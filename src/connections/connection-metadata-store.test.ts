@@ -244,11 +244,11 @@ test("separate processes cannot mutate the same metadata directory concurrently"
   }
 });
 
-test("stale writer lock fails closed and is preserved for verified operator recovery", async () => {
+test("live writer lock fails closed; verified-dead stale lock recovers", async () => {
   const directory = await mkdtemp(join(tmpdir(), "connection-metadata-stale-lock-"));
   const lockPath = join(directory, ".universal-cms-agent-connections.writer-lock");
-  const staleLock = JSON.stringify({ version: 1, pid: 12345, token: "stale-owner" }) + "\n";
-  await writeFile(lockPath, staleLock);
+  const liveLock = JSON.stringify({ version: 1, pid: process.pid, token: "live-owner" }) + "\n";
+  await writeFile(lockPath, liveLock);
 
   try {
     await assert.rejects(
@@ -258,9 +258,16 @@ test("stale writer lock fails closed and is preserved for verified operator reco
       (error: unknown) => error instanceof ConnectionRegistryError &&
         error.code === "CONNECTION_WRITER_UNAVAILABLE",
     );
-    assert.equal(await readFile(lockPath, "utf8"), staleLock);
+    assert.equal(await readFile(lockPath, "utf8"), liveLock);
 
-    await rm(lockPath);
+    // A lock whose owner process is verifiably dead is recovered automatically.
+    const { spawnSync } = await import("node:child_process");
+    const child = spawnSync(process.execPath, ["-e", ""]);
+    assert.ok(child.pid && child.pid > 0);
+    await writeFile(
+      lockPath,
+      JSON.stringify({ version: 1, pid: child.pid, token: "stale-owner" }) + "\n",
+    );
     const recovered = await ConnectionRegistry.open({
       store: new JsonFileConnectionMetadataStore(join(directory, "connections.json")),
     });
