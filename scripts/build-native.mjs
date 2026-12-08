@@ -2,25 +2,31 @@ import { existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
-import envPaths from "env-paths";
-import { resolveHeadersDir, validateHeaders } from "./resolve-node-headers.mjs";
 
 const TARGET_PLATFORM = "win32";
 const TARGET_ARCH = "x64";
 const TARGET_NODE_VERSION = "26.8.1";
 
-export function buildNative() {
+export async function buildNative() {
   console.log(`[native-build] Checking build environment...`);
   console.log(`[native-build] Platform: ${process.platform} (expected: ${TARGET_PLATFORM})`);
   console.log(`[native-build] Architecture: ${process.arch} (expected: ${TARGET_ARCH})`);
   console.log(`[native-build] Current Node.js: ${process.version} (target: v${TARGET_NODE_VERSION})`);
 
   if (process.platform !== TARGET_PLATFORM) {
-    console.error(
-      `[native-build] ERROR: Windows native single-instance ownership requires platform '${TARGET_PLATFORM}'. Current platform is '${process.platform}'.`
+    // The native addon provides Windows single-instance ownership only.
+    // On other platforms it is not applicable, so installation must not
+    // fail: skip the build and let the runtime use its non-native path.
+    console.log(
+      `[native-build] Skipping Windows native addon build on '${process.platform}'.`
     );
-    process.exit(1);
+    return;
   }
+
+  const { default: envPaths } = await import("env-paths");
+  const { resolveHeadersDir, validateHeaders } = await import(
+    "./resolve-node-headers.mjs"
+  );
 
   if (process.arch !== TARGET_ARCH) {
     console.error(
@@ -119,4 +125,7 @@ export function buildNative() {
   console.log(`[native-build] SUCCESS: Addon built at ${binaryPath}`);
 }
 
-buildNative();
+buildNative().catch((error) => {
+  console.error(`[native-build] BUILD FAILED: ${error?.message ?? error}`);
+  process.exit(1);
+});

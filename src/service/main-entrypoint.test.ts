@@ -14,7 +14,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 
 // ---------------------------------------------------------------------------
@@ -62,8 +62,8 @@ const mainJsPath = resolve("dist/service/main.js");
 // The source path of main.ts (used by tsx)
 const mainTsPath = resolve("src/service/main.ts");
 // A synthetic file URL representing main.ts compiled form
-const mainJsFileUrl = `file:///${mainJsPath.replace(/\\/g, "/")}`;
-const mainTsFileUrl = `file:///${mainTsPath.replace(/\\/g, "/")}`;
+const mainJsFileUrl = pathToFileURL(mainJsPath).href;
+const mainTsFileUrl = pathToFileURL(mainTsPath).href;
 
 test("isExecutedDirectly: returns true when argv[1] matches dist/service/main.js (compiled path)", () => {
   const result = simulateIsExecutedDirectly(mainJsPath, mainJsFileUrl);
