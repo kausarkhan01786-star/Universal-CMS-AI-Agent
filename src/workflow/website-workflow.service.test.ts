@@ -120,6 +120,7 @@ function capability(
     requiredInputs,
     mechanism: "browser_ui",
     toolName,
+    invocationKind: toolName === null ? "none" : toolName === action && action !== "add_text_section" ? "workflow_action" : "mcp_tool",
     readOnly,
     approvalRequired,
     approvalScopes,

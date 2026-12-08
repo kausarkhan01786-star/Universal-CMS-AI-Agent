@@ -107,6 +107,7 @@ function registryWithTestedWebsiteUpdate(
           toolNames: options.mechanism === "unknown"
             ? ["registered-but-unknown"]
             : ["update_website_setting"],
+          workflowActionNames: [],
           mechanism: options.mechanism ?? "browser_ui",
           permissions: options.permissions ?? [grantedPermission],
           humanApproval: options.approval ?? "required",

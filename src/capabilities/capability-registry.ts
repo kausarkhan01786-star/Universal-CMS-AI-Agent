@@ -141,6 +141,7 @@ const capabilityDefinitions: readonly CapabilityDefinition[] = deepFreeze([
 const unknownOperation: CapabilityOperationBinding = Object.freeze({
   status: "UNKNOWN_NEEDS_INVESTIGATION",
   toolNames: Object.freeze([]),
+  workflowActionNames: Object.freeze([]),
   mechanism: "unknown",
   permissions: Object.freeze([]),
   humanApproval: "unavailable",
@@ -291,11 +292,18 @@ export class CapabilityRegistry {
     ) {
       return unavailable("Additional configuration is required for this operation.");
     }
-    const toolNames = workflowOperation
-      ? workflowOperation.toolName ? [workflowOperation.toolName] : []
-      : binding.toolNames;
-    if (toolNames.length === 0) {
-      return unavailable("No executable tool is registered for this operation.");
+    if (workflowOperation) {
+      if (!workflowOperation.toolName || workflowOperation.invocationKind === "none") {
+        return unavailable("No executable tool or workflow action is registered for this operation.");
+      }
+    } else if (binding.toolNames.length === 0) {
+      // Workflow actions are not callable tools; without an explicit
+      // workflowAction in context this operation has no direct surface.
+      return unavailable(
+        binding.workflowActionNames.length > 0
+          ? `No MCP tool is registered for this operation; it is only available as workflow action(s): ${binding.workflowActionNames.join(", ")}.`
+          : "No executable tool is registered for this operation.",
+      );
     }
     if (binding.mechanism === "unknown") {
       return unavailable("The execution mechanism has not been verified.");

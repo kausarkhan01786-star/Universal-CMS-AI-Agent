@@ -11,7 +11,11 @@ type WorkflowOperationInput =
   Pick<CapabilityWorkflowOperation, "status" | "targetType"> &
   Partial<Omit<CapabilityWorkflowOperation, "status" | "targetType">>;
 
+/** Action names with no registered MCP tool; workflow/edit-plan only. */
+const WORKFLOW_ONLY_ACTIONS = new Set(["create_page", "add_text_block", "edit_text_block"]);
+
 function workflowOperation(input: WorkflowOperationInput): CapabilityWorkflowOperation {
+  const toolName = input.toolName ?? null;
   return {
     ...(input.workflowAction ? { workflowAction: input.workflowAction } : {}),
     ...(input.editPlanAction ? { editPlanAction: input.editPlanAction } : {}),
@@ -19,7 +23,13 @@ function workflowOperation(input: WorkflowOperationInput): CapabilityWorkflowOpe
     executable: input.executable ?? false,
     targetType: input.targetType,
     requiredInputs: input.requiredInputs ?? [],
-    toolName: input.toolName ?? null,
+    toolName,
+    invocationKind: input.invocationKind ??
+      (toolName === null
+        ? "none"
+        : WORKFLOW_ONLY_ACTIONS.has(toolName)
+          ? "workflow_action"
+          : "mcp_tool"),
     readOnly: input.readOnly ?? false,
     approvalRequired: input.approvalRequired ?? false,
     approvalScopes: input.approvalScopes ?? [],
@@ -52,6 +62,7 @@ const unavailable: Record<CapabilityOperation, CapabilityOperationBinding> = {
   read: {
     status: "NOT_IMPLEMENTED",
     toolNames: [],
+    workflowActionNames: [],
     mechanism: "unknown",
     permissions: [],
     humanApproval: "unavailable",
@@ -62,6 +73,7 @@ const unavailable: Record<CapabilityOperation, CapabilityOperationBinding> = {
   create: {
     status: "NOT_IMPLEMENTED",
     toolNames: [],
+    workflowActionNames: [],
     mechanism: "unknown",
     permissions: [],
     humanApproval: "unavailable",
@@ -72,6 +84,7 @@ const unavailable: Record<CapabilityOperation, CapabilityOperationBinding> = {
   update: {
     status: "NOT_IMPLEMENTED",
     toolNames: [],
+    workflowActionNames: [],
     mechanism: "unknown",
     permissions: [],
     humanApproval: "unavailable",
@@ -82,6 +95,7 @@ const unavailable: Record<CapabilityOperation, CapabilityOperationBinding> = {
   delete: {
     status: "NOT_IMPLEMENTED",
     toolNames: [],
+    workflowActionNames: [],
     mechanism: "unknown",
     permissions: [],
     humanApproval: "unavailable",
@@ -101,10 +115,17 @@ function operation(
   recoveryStrategy: CapabilityOperationBinding["recoveryStrategy"],
   limitations: readonly string[] = [],
   workflowOperations: readonly CapabilityWorkflowOperation[] = [],
+  workflowActionNames: readonly string[] = workflowOperations
+    .filter((candidate) => candidate.executable)
+    .flatMap((candidate) => [
+      ...(candidate.workflowAction ? [candidate.workflowAction] : []),
+      ...(candidate.editPlanAction ? [candidate.editPlanAction] : []),
+    ]),
 ): CapabilityOperationBinding {
   return {
     status,
     toolNames,
+    workflowActionNames: [...new Set(workflowActionNames)],
     mechanism,
     permissions,
     humanApproval,
@@ -219,6 +240,7 @@ const readPages: CapabilityOperationBinding = {
     "inspect_page_sections",
     "inspect_mobile_responsive",
   ],
+  workflowActionNames: ["inspect_pages", "inspect_page", "inspect_responsive"],
   mechanism: "browser_ui",
   permissions: ["authenticated Squarespace website access"],
   humanApproval: "never",
@@ -388,7 +410,7 @@ export const squarespaceCapabilityBindings: readonly CmsCapabilityBinding[] = [
     read: readPages,
     create: operation(
       "IMPLEMENTED_BUT_UNVERIFIED",
-      ["create_page"],
+      [],
       "browser_ui",
       ["page.create"],
       "required",
@@ -465,7 +487,7 @@ export const squarespaceCapabilityBindings: readonly CmsCapabilityBinding[] = [
     ),
     create: operation(
       "IMPLEMENTED_BUT_UNVERIFIED",
-      ["add_text_section", "add_text_block"],
+      ["add_text_section"],
       "browser_ui",
       ["content.section.create", "content.save"],
       "required",
@@ -510,7 +532,7 @@ export const squarespaceCapabilityBindings: readonly CmsCapabilityBinding[] = [
     ),
     update: operation(
       "IMPLEMENTED_BUT_UNVERIFIED",
-      ["edit_text_block"],
+      [],
       "browser_ui",
       ["content.block.edit", "content.save"],
       "required",
@@ -571,23 +593,27 @@ export const squarespaceCapabilityBindings: readonly CmsCapabilityBinding[] = [
     ),
     create: operation(
       "IMPLEMENTED_BUT_UNVERIFIED",
-      ["add_text_section", "add_text_block"],
+      ["add_text_section"],
       "browser_ui",
       ["content.section.create", "content.save"],
       "required",
       ["exact inspected section ID", "native Text Block insertion", "Save confirmation and fresh section inspection"],
       "manual_recovery",
       ["Only Text Block insertion into an existing identified section is supported; creating or reordering sections is not part of this operation."],
+      [],
+      ["add_text_section", "add_text_block"],
     ),
     update: operation(
       "IMPLEMENTED_BUT_UNVERIFIED",
-      ["edit_text_block"],
+      [],
       "browser_ui",
       ["content.block.edit", "content.save"],
       "required",
       ["exact inspected section and native Text Block IDs", "Save confirmation and fresh section inspection"],
       "manual_recovery",
       ["The supported editor selectors have fixture coverage but no live Squarespace validation."],
+      [],
+      ["edit_text_block"],
     ),
     delete: mutationNotImplemented(),
   }, auditEvidence),

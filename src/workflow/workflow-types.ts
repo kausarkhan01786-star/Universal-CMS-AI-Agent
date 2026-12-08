@@ -8,6 +8,7 @@ import type {
   OperationVerificationStrategy,
   RecoveryStrategy,
   ExecutionMechanism,
+  CapabilityInvocationKind,
 } from "../capabilities/capability-types.js";
 
 const textListSchema = z.array(z.string().trim().min(1).max(500)).max(50);
@@ -299,6 +300,8 @@ export interface WorkflowCapability {
   requiredInputs: readonly string[];
   mechanism: ExecutionMechanism;
   toolName: string | null;
+  /** Whether toolName is a callable MCP tool or only a workflow action. */
+  invocationKind: CapabilityInvocationKind;
   readOnly: boolean;
   approvalRequired: boolean;
   approvalScopes: readonly string[];
@@ -376,6 +379,7 @@ export interface WorkflowTask {
   id: string;
   action: WorkflowAction;
   toolName: string | null;
+  invocationKind?: CapabilityInvocationKind;
   stage: WorkflowStage;
   pageId: string | null;
   status: WorkflowTaskStatus;

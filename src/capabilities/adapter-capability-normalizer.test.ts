@@ -139,6 +139,7 @@ function registryWith(options: {
         ...current.operations[operationId],
         status: options.operationStatus ?? "IMPLEMENTED_AND_TESTED",
         toolNames: ["fixture_page_operation"],
+        workflowActionNames: [],
         mechanism: options.mechanism ?? "browser_ui",
         permissions: [...permissions],
         ...permissionMetadata,

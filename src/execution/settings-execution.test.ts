@@ -29,6 +29,7 @@ function testedSettingsRegistry(): CapabilityRegistry {
         update: {
           status: "IMPLEMENTED_AND_TESTED",
           toolNames: ["test-only-update"],
+          workflowActionNames: [],
           mechanism: "browser_ui",
           permissions: [permission],
           humanApproval: "required",

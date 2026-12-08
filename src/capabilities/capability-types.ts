@@ -63,6 +63,15 @@ export type OperationVerificationStrategy =
   | "content_saved_and_reinspected"
   | "page_created_and_reinspected";
 
+/**
+ * How an operation can actually be invoked. `mcp_tool` means a registered MCP
+ * tool exists under that exact name and can be called directly.
+ * `workflow_action` means the name is only an action inside a workflow /
+ * edit-plan execution (e.g. `execute_website_workflow`) and must never be
+ * presented as a callable tool. `none` means there is no invocation surface.
+ */
+export type CapabilityInvocationKind = "mcp_tool" | "workflow_action" | "none";
+
 export interface CapabilityWorkflowOperation {
   readonly workflowAction?: string;
   readonly editPlanAction?: string;
@@ -70,7 +79,9 @@ export interface CapabilityWorkflowOperation {
   readonly executable: boolean;
   readonly targetType: OperationTargetType;
   readonly requiredInputs: readonly string[];
+  /** Invocation name; interpret it only together with `invocationKind`. */
   readonly toolName: string | null;
+  readonly invocationKind: CapabilityInvocationKind;
   readonly readOnly: boolean;
   readonly approvalRequired: boolean;
   readonly approvalScopes: readonly string[];
@@ -97,7 +108,13 @@ export interface CapabilityDefinition {
 
 export interface CapabilityOperationBinding {
   readonly status: CapabilityStatus;
+  /** Registered MCP tool names only — every name here must be callable. */
   readonly toolNames: readonly string[];
+  /**
+   * Workflow / edit-plan action names for this operation. These are NOT MCP
+   * tools and must never be listed in `toolNames`.
+   */
+  readonly workflowActionNames: readonly string[];
   readonly mechanism: ExecutionMechanism;
   readonly permissions: readonly string[];
   readonly permissionRequirement?: CapabilityPermissionRequirement;

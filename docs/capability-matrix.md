@@ -1,6 +1,6 @@
 # Capability Matrix
 
-Generated from the actual code at commit `c207fe6` (Milestone 4): the capability
+Generated from the actual code at commit `004aaf0`, updated in Milestone 6: the capability
 registry (`src/capabilities/capability-registry.ts`,
 `src/capabilities/providers/squarespace.ts`) and the MCP tool registrations in
 `src/tools/`. Where this document, the README, or the blueprint disagree, the
@@ -31,16 +31,16 @@ code wins and the discrepancy is listed at the end.
 | Capability | Operation | Support | Execution mode | Approval | Tools / workflow actions | Verification method | Live-verified | Limitations |
 |---|---|---|---|---|---|---|---|---|
 | `website.pages` | read | Conditional (implemented + fixture/unit-tested; not live-verified) (`IMPLEMENTED_AND_TESTED`) | Browser | never | `list_websites`, `list_pages`, `get_page_details`, `get_page_url`, `get_navigation_structure`, `list_not_linked_pages`, `list_page_sections`, `inspect_section`, `inspect_page_sections`, `inspect_mobile_responsive` | verify selected website and returned page identity | No | Reads depend on observed Squarespace UI controls and selectors. |
-| `website.pages` | create | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | `create_page` | exact website identity; new page row and saved page title | No | Page creation is fixture-tested but has not been validated against a live Squarespace account. |
+| `website.pages` | create | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | workflow action `create_page` (no MCP tool) | exact website identity; new page row and saved page title | No | Page creation is fixture-tested but has not been validated against a live Squarespace account. |
 | `website.pages` | update | Unsupported (`NOT_IMPLEMENTED`) | — | unavailable | — | — | No | — |
 | `website.pages` | delete | Unsupported (`NOT_IMPLEMENTED`) | — | unavailable | — | — | No | No verified MCP operation is registered. |
 | `website.content` | read | Conditional (implemented + fixture/unit-tested; not live-verified) (`IMPLEMENTED_AND_TESTED`) | Browser | never | `inspect_page_sections`, `list_content_blocks`, `inspect_content_block` | verify selected website and inspect returned data | No | Rendered text and block identifiers are partial views of stored content. |
-| `website.content` | create | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | `add_text_section`, `add_text_block` | exact inspected page and section IDs; native Text Block ID returned by editor; verified Save confirmation and fresh page inspection | No | Native editor selectors have fixture coverage only and have not been verified against a live Squarespace account. |
-| `website.content` | update | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | `edit_text_block` | exact inspected native Text Block ID; verified Save confirmation and fresh page inspection | No | Only native Text Blocks with stable observed IDs are supported; live Squarespace editor behavior remains unverified. |
+| `website.content` | create | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | tool `add_text_section`; workflow action `add_text_block` | exact inspected page and section IDs; native Text Block ID returned by editor; verified Save confirmation and fresh page inspection | No | Native editor selectors have fixture coverage only and have not been verified against a live Squarespace account. |
+| `website.content` | update | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | workflow action `edit_text_block` (no MCP tool) | exact inspected native Text Block ID; verified Save confirmation and fresh page inspection | No | Only native Text Blocks with stable observed IDs are supported; live Squarespace editor behavior remains unverified. |
 | `website.content` | delete | Unsupported (`NOT_IMPLEMENTED`) | — | unavailable | — | — | No | — |
 | `editor.sections` | read | Conditional (implemented + fixture/unit-tested; not live-verified) (`IMPLEMENTED_AND_TESTED`) | Browser | never | `list_page_sections`, `inspect_section`, `inspect_section_settings` | verify selected website and inspect returned data | No | — |
-| `editor.sections` | create | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | `add_text_section`, `add_text_block` | exact inspected section ID; native Text Block insertion; Save confirmation and fresh section inspection | No | Only Text Block insertion into an existing identified section is supported; creating or reordering sections is not part of this operation. |
-| `editor.sections` | update | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | `edit_text_block` | exact inspected section and native Text Block IDs; Save confirmation and fresh section inspection | No | The supported editor selectors have fixture coverage but no live Squarespace validation. |
+| `editor.sections` | create | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | tool `add_text_section`; workflow action `add_text_block` | exact inspected section ID; native Text Block insertion; Save confirmation and fresh section inspection | No | Only Text Block insertion into an existing identified section is supported; creating or reordering sections is not part of this operation. |
+| `editor.sections` | update | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | workflow action `edit_text_block` (no MCP tool) | exact inspected section and native Text Block IDs; Save confirmation and fresh section inspection | No | The supported editor selectors have fixture coverage but no live Squarespace validation. |
 | `editor.sections` | delete | Unsupported (`NOT_IMPLEMENTED`) | — | unavailable | — | — | No | No verified MCP operation is registered. |
 | `design.custom_css` | read | Unsupported (`NOT_IMPLEMENTED`) | — | unavailable | — | — | No | No verified MCP operation is registered. |
 | `design.custom_css` | create | Unsupported (`NOT_IMPLEMENTED`) | — | unavailable | — | — | No | No verified MCP operation is registered. |
@@ -114,16 +114,16 @@ there is no standalone MCP tool with those names.
 | `website.pages` | read | `inspect_pages` | Conditional (implemented + fixture/unit-tested; not live-verified) (`IMPLEMENTED_AND_TESTED`) | yes | `list_pages` | not required | website_identity | not_live_verified | — |
 | `website.pages` | read | `inspect_page` | Conditional (implemented + fixture/unit-tested; not live-verified) (`IMPLEMENTED_AND_TESTED`) | yes | `get_page_details` | not required | page_inspection | not_live_verified | — |
 | `website.pages` | read | `inspect_responsive` | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | yes | `inspect_mobile_responsive` | not required | responsive_inspection | not_live_verified | Checks horizontal overflow only; it is not a full responsive visual review. |
-| `website.pages` | create | `create_page` | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | yes | `create_page` | required | page_created_and_reinspected | not_live_verified | Requires an explicit page title; no placeholder title is supplied. |
+| `website.pages` | create | `create_page` | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | yes | workflow action only (no MCP tool) | required | page_created_and_reinspected | not_live_verified | Requires an explicit page title; no placeholder title is supplied. |
 | `website.pages` | update | `publish_site` | Unsupported (`UNSUPPORTED_OR_RESTRICTED`) | no | — | not required | none | not_applicable | Publishing is not available in the workflow adapter. |
 | `website.pages` | update | `set_site_design` | Unsupported (`UNSUPPORTED_OR_RESTRICTED`) | no | — | not required | none | not_applicable | Global design changes are not connected to a verified mutation. |
 | `website.content` | read | `inspect_page_sections` | Conditional (implemented + fixture/unit-tested; not live-verified) (`IMPLEMENTED_AND_TESTED`) | yes | `inspect_page_sections` | not required | section_inspection | not_live_verified | — |
 | `website.content` | read | `backup_page` | Conditional (implemented + fixture/unit-tested; not live-verified) (`IMPLEMENTED_AND_TESTED`) | yes | `create_page_snapshot` | not required | snapshot_created | not_live_verified | — |
 | `website.content` | create | `add_text_section` | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | yes | `add_text_section` | required | content_saved_and_reinspected | not_live_verified | Adds one native Text Block in a new bottom section; it does not create a complete hero or apply custom styling. |
-| `website.content` | create | `add_text_block` | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | yes | `add_text_block` | required | content_saved_and_reinspected | not_live_verified | Creates only a native Text Block in an existing, inspected section. |
+| `website.content` | create | `add_text_block` | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | yes | workflow action only (no MCP tool) | required | content_saved_and_reinspected | not_live_verified | Creates only a native Text Block in an existing, inspected section. |
 | `website.content` | create | `create_section` | Unsupported (`NOT_IMPLEMENTED`) | no | — | not required | none | not_applicable | Use add_text_section only through the supported, approval-guarded operation. |
 | `website.content` | create | `add_block` | Unsupported (`NOT_IMPLEMENTED`) | no | — | not required | none | not_applicable | Generic block types are unsupported; only native Text Block creation is available. |
-| `website.content` | update | `edit_text_block` | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | yes | `edit_text_block` | required | content_saved_and_reinspected | not_live_verified | Only an identified native Text Block can be edited. |
+| `website.content` | update | `edit_text_block` | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | yes | workflow action only (no MCP tool) | required | content_saved_and_reinspected | not_live_verified | Only an identified native Text Block can be edited. |
 | `website.content` | update | `edit_content_block` | Unsupported (`UNSUPPORTED_OR_RESTRICTED`) | no | — | not required | none | not_applicable | Generic block editing is not supported; use the native Text Block operation with an inspected block ID. |
 | `website.content` | update | `edit_text` | Unsupported (`UNSUPPORTED_OR_RESTRICTED`) | no | — | not required | none | not_applicable | Generic edit_text workflow actions are not executable; the edit-plan bridge maps only verified native Text Block edits. |
 | `website.content` | update | `edit_button` | Unsupported (`UNSUPPORTED_OR_RESTRICTED`) | no | — | not required | none | not_applicable | Button editing is not connected to a native Button Block editor. |
@@ -206,11 +206,14 @@ result shape.
    only fully implemented integration". In code, Squarespace is the only
    adapter, it is partially implemented per the registry, and nothing is
    live-verified. README wording corrected alongside this matrix.
-2. **Registry names non-existent tools.** The capability registry lists
-   `create_page`, `add_text_block`, and `edit_text_block` in `toolNames`,
-   but no MCP tool is registered under those names; they are workflow
-   actions only. Anyone reading `toolNames` as callable tools would be
-   misled.
+2. ~~**Registry names non-existent tools.**~~ **Fixed in Milestone 6.**
+   The registry previously listed `create_page`, `add_text_block`, and
+   `edit_text_block` in `toolNames` although no MCP tool is registered
+   under those names. Bindings now separate `toolNames` (registered MCP
+   tools only) from `workflowActionNames`, and each workflow operation
+   carries `invocationKind` (`mcp_tool` / `workflow_action` / `none`).
+   The adapter conformance suite checks this against the actually
+   registered tool list.
 3. **README `add_text_section` scope is stale.** README said the workflow
    "is restricted to the Kausar Mia site and Home page"; the current code
    has no such restriction — it targets any page on the selected
