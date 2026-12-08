@@ -3,10 +3,22 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { EditPlanExecutionService } from "../execution/edit-plan-execution.service.js";
 import { clientBriefSchema } from "../workflow/workflow-types.js";
 import { outputSchema, runTool as executeTool } from "./tool-helpers.js";
+import type { SquarespaceBrowserService } from "../browser/squarespace-browser.service.js";
+import type { ConnectionContext } from "../connections/connection-types.js";
 import {
   LEGACY_UNBOUND_NOTE,
+  optionalConnectionIdField,
+  scopedResult,
   type BoundConnectionRunner,
 } from "./connection-bound.js";
+
+export interface EditPlanToolBinding {
+  readonly runner: BoundConnectionRunner;
+  readonly forContext: (
+    browser: SquarespaceBrowserService,
+    context: ConnectionContext,
+  ) => EditPlanExecutionService;
+}
 
 
 const pagePurposeSchema = z.enum([
@@ -94,11 +106,15 @@ export const executeEditPlanInputSchema = z.object({
 export function registerEditPlanExecutionTools(
   server: McpServer,
   execution: EditPlanExecutionService,
-  guard?: BoundConnectionRunner,
+  binding?: BoundConnectionRunner | EditPlanToolBinding,
 ): void {
+  const bound =
+    binding !== undefined && "forContext" in binding ? binding : undefined;
+  const guard = bound?.runner ??
+    (binding as BoundConnectionRunner | undefined);
   const runTool = (toolName: string, action: () => Promise<unknown>) =>
     executeTool(toolName, async () => {
-      guard?.assertLegacyToolAllowed(toolName);
+      if (!bound) guard?.assertLegacyToolAllowed(toolName);
       return action();
     });
   server.registerTool(
@@ -106,8 +122,12 @@ export function registerEditPlanExecutionTools(
     {
       description:
         "Execute a generated edit plan through the existing Squarespace workflow, page backup, Save verification, and explicit human approval. Only native text section/block operations are connected; unsupported steps fail closed. Publish is never performed. " +
-        LEGACY_UNBOUND_NOTE,
-      inputSchema: executeEditPlanInputSchema,
+        (bound
+          ? "Connection-bound: planning, approval, execution, and verification all run under the selected connection and cannot be replayed under another."
+          : LEGACY_UNBOUND_NOTE),
+      inputSchema: bound
+        ? executeEditPlanInputSchema.extend(optionalConnectionIdField)
+        : executeEditPlanInputSchema,
       outputSchema,
       annotations: {
         readOnlyHint: false,
@@ -116,14 +136,25 @@ export function registerEditPlanExecutionTools(
         openWorldHint: false,
       },
     },
-    async ({ website_id, edit_plan, brief, timeout_ms, max_browser_actions }) =>
-      runTool("execute_edit_plan", () =>
-        execution.executeEditPlan(edit_plan, {
+    async (input) => {
+      const { website_id, edit_plan, brief, timeout_ms, max_browser_actions } =
+        input;
+      const connectionId = (input as { connection_id?: string }).connection_id;
+      return runTool("execute_edit_plan", async () => {
+        const options = {
           websiteId: website_id,
           cms: "squarespace",
           brief,
           timeoutMs: timeout_ms,
           maxBrowserActions: max_browser_actions,
-        })),
+        };
+        if (!bound) return execution.executeEditPlan(edit_plan, options);
+        return scopedResult(
+          await bound.runner.run(connectionId, (browser, context) =>
+            bound.forContext(browser, context).executeEditPlan(edit_plan, options),
+          ),
+        );
+      });
+    },
   );
 }

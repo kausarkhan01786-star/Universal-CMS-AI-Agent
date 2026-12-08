@@ -37,6 +37,12 @@ export class SquarespaceWorkflowAdapter implements WorkflowAdapter {
   constructor(
     private readonly services: WorkflowServices,
     private readonly browserOperationLock: BrowserOperationLock,
+    private readonly options: {
+      /** False when running for a non-legacy connection: the env-configured
+       * Commerce API key is bound to one site and must not serve another
+       * connection, so commerce actions fail closed as unconfigured. */
+      readonly commerceConnectionBound?: boolean;
+    } = {},
   ) {}
 
   getCapabilities(): WorkflowCapability[] {
@@ -78,14 +84,18 @@ export class SquarespaceWorkflowAdapter implements WorkflowAdapter {
         ? commerceOperationForAction(action)
         : null;
       const configurationAvailable = commerceOperation === null ||
-        commerceAvailability.get(commerceOperation) === true;
+        (this.options.commerceConnectionBound !== false &&
+          commerceAvailability.get(commerceOperation) === true);
       const status = configurationAvailable
         ? contract.status
         : "REQUIRES_CONFIGURATION";
       const supported = contract.executable &&
         (status === "IMPLEMENTED_AND_TESTED" || status === "IMPLEMENTED_BUT_UNVERIFIED");
       const limitation = !configurationAvailable
-        ? `Additional configuration required: ${contract.configurationRequirements.join(", ")}.`
+        ? commerceOperation !== null &&
+            this.options.commerceConnectionBound === false
+          ? "Commerce API credentials are environment-configured for one site and are not bound to this connection; commerce actions are refused for non-legacy connections."
+          : `Additional configuration required: ${contract.configurationRequirements.join(", ")}.`
         : contract.limitations[0] ??
           (contract.liveVerification === "not_live_verified"
             ? "Implemented and fixture-tested; live CMS behavior has not been verified."

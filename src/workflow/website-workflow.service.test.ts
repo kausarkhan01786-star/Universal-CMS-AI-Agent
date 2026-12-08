@@ -854,3 +854,63 @@ test("workflow state is process-local and unknown workflow IDs fail explicitly",
       error.code === "WORKFLOW_NOT_FOUND",
   );
 });
+
+test("connection-bound workflow binds approval and stops on stale epoch before mutation", async () => {
+  const { adapter, calls } = createAdapter();
+  let promptProposal: MutationProposal | undefined;
+  let contextChecks = 0;
+  let nextId = 100;
+  const binding = { connectionId: "conn-b", cms: "squarespace", epoch: "epoch-1" };
+  const service = new WebsiteWorkflowService(
+    new Map([[adapter.cms, adapter]]),
+    new MutationApprovalGuard({
+      requestApproval: async (proposal) => {
+        promptProposal = proposal;
+        return true;
+      },
+    }),
+    () => new Date("2025-01-01T00:00:00.000Z"),
+    () => uuid(nextId++),
+    {
+      connection: binding,
+      assertContextCurrent: async () => {
+        contextChecks += 1;
+        // Current at execution start and first task check, stale after.
+        if (contextChecks > 2) throw new Error("CONNECTION_CONTEXT_STALE");
+      },
+    },
+  );
+  const plan = await service.planWorkflow(planInput([{
+    action: "add_text_section",
+    page_id: "home",
+    text: "Bound content",
+    background_color: "#FFFFFF",
+    text_color: "#000000",
+    confirm_potentially_live_save: true,
+  }, {
+    action: "add_text_section",
+    page_id: "home",
+    text: "Second section",
+    background_color: "#FFFFFF",
+    text_color: "#000000",
+    confirm_potentially_live_save: true,
+  }]));
+  assert.equal(plan.connectionId, "conn-b");
+  const approved = await service.approveTasks({
+    workflow_id: plan.workflowId,
+    plan_fingerprint: plan.fingerprint,
+    task_ids: plan.tasks.map((task) => task.id),
+  });
+  assert.equal(approved.connectionId, "conn-b");
+  assert.deepEqual(promptProposal?.connection, binding);
+  const executed = await service.executeWorkflow({
+    workflow_id: plan.workflowId,
+    max_tasks: 2,
+  });
+  assert.notEqual(executed.status, "completed");
+  assert.equal(executed.connectionId, "conn-b");
+  // First task may run; the dependent second task must not.
+  assert.ok(calls.length <= 1, `expected at most 1 execution, got ${calls.length}`);
+  const status = service.getWorkflowStatus(plan.workflowId);
+  assert.notEqual(status.tasks[1]!.status, "succeeded");
+});

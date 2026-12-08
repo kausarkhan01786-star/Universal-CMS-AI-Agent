@@ -97,7 +97,7 @@ export function registerConnectionTools(
   server.registerTool(
     "connect_connection",
     {
-      description: "Open the visible login browser for this connection. Complete sign-in manually, then call validate_connection. Discovery/inspection tools are connection-bound; editing tools are not yet bound and are refused while a non-legacy connection is selected.",
+      description: "Open the visible login browser for this connection. Complete sign-in manually, then call validate_connection. Discovery/inspection and editing tools are connection-bound to the selected connection; commerce API reads remain legacy-guarded.",
       inputSchema: connectionIdSchema,
       outputSchema,
       annotations: mutationAnnotations,
@@ -169,7 +169,7 @@ export function registerConnectionTools(
         "Reconnect a connection in needs_reconnect, expired, failed, or disconnected state: " +
         "opens the visible login browser again, then call validate_connection. " +
         "Other states fail with guidance (use connect_connection for a first login). " +
-        "Discovery/inspection tools are connection-bound; editing tools are not yet bound and are refused while a non-legacy connection is selected.",
+        "Discovery/inspection and editing tools are connection-bound to the selected connection; commerce API reads remain legacy-guarded.",
       inputSchema: connectionIdSchema,
       outputSchema,
       annotations: mutationAnnotations,
@@ -220,7 +220,7 @@ export function registerConnectionTools(
   server.registerTool(
     "select_connection",
     {
-      description: "Select a validated connection for this MCP session only. Discovery/inspection tools use this selection; editing tools are not yet bound and are refused while a non-legacy connection is selected.",
+      description: "Select a validated connection for this MCP session only. Discovery/inspection and editing tools use this selection; approvals cannot be replayed under another connection.",
       inputSchema: connectionIdSchema,
       outputSchema,
       annotations: mutationAnnotations,
@@ -231,7 +231,7 @@ export function registerConnectionTools(
         connectionId: connection.id,
         cms: connection.cms,
         selectedForThisSession: true,
-        websiteEditingToolsBound: false,
+        websiteEditingToolsBound: true,
       };
     }),
   );

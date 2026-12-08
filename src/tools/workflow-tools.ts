@@ -13,10 +13,28 @@ import {
   readOnlyAnnotations,
   runTool as executeTool,
 } from "./tool-helpers.js";
+import type { SquarespaceBrowserService } from "../browser/squarespace-browser.service.js";
+import type { ConnectionContext } from "../connections/connection-types.js";
+import { ConnectionRegistryError } from "../connections/connection-types.js";
 import {
   LEGACY_UNBOUND_NOTE,
+  optionalConnectionIdField,
+  scopedResult,
   type BoundConnectionRunner,
 } from "./connection-bound.js";
+
+export interface WorkflowToolBinding {
+  readonly runner: BoundConnectionRunner;
+  /** Per-connection (id+epoch) workflow service on that runtime. */
+  readonly forContext: (
+    browser: SquarespaceBrowserService,
+    context: ConnectionContext,
+  ) => WebsiteWorkflowService;
+  /** Locate the service+context that owns a workflow, if bound. */
+  readonly find: (
+    workflowId: string,
+  ) => { service: WebsiteWorkflowService; context: ConnectionContext } | undefined;
+}
 
 
 const LEGACY_GUARDED_WORKFLOW_TOOLS = new Set([
@@ -29,8 +47,38 @@ export function registerWorkflowTools(
   server: McpServer,
   workflow: WebsiteWorkflowService,
   browserOperationLock: BrowserOperationLock,
-  guard?: BoundConnectionRunner,
+  binding?: BoundConnectionRunner | WorkflowToolBinding,
 ): void {
+  const bound =
+    binding !== undefined && "forContext" in binding ? binding : undefined;
+  const guard = bound?.runner ??
+    (binding as BoundConnectionRunner | undefined);
+  const boundNote = bound
+    ? " Connection-bound: runs on the selected connection's runtime; approval cannot be replayed under another connection."
+    : " " + LEGACY_UNBOUND_NOTE;
+  const resolveOwned = async (
+    workflowId: string,
+    connectionId: string | undefined,
+  ) => {
+    const context = await bound!.runner.resolve(connectionId);
+    const owned = bound!.find(workflowId);
+    if (!owned) {
+      throw new ConnectionRegistryError(
+        "CONNECTION_CONTEXT_MISMATCH",
+        "This workflow was not planned under a bound connection context in this session; replan it under the selected connection.",
+      );
+    }
+    if (
+      owned.context.connectionId !== context.connectionId ||
+      owned.context.epoch !== context.epoch
+    ) {
+      throw new ConnectionRegistryError(
+        "CONNECTION_CONTEXT_MISMATCH",
+        "This workflow belongs to a different connection context and cannot be approved or executed under the selected connection.",
+      );
+    }
+    return { context, service: owned.service };
+  };
   // Workflow planning/approval/execution still run on the legacy browser
   // until Milestone 4; refuse them while another connection is selected.
   // Status/QA/cancel stay available so in-flight work can always be
@@ -66,24 +114,41 @@ export function registerWorkflowTools(
   server.registerTool(
     "plan_website_workflow",
     {
-      description: "Verify the selected CMS website and plan ordered actions against declared adapter capabilities. Unsupported tasks are clearly marked; planning makes no website changes. " + LEGACY_UNBOUND_NOTE,
-      inputSchema: planWebsiteWorkflowInputSchema,
+      description: "Verify the selected CMS website and plan ordered actions against declared adapter capabilities. Unsupported tasks are clearly marked; planning makes no website changes." + boundNote,
+      inputSchema: bound
+        ? planWebsiteWorkflowInputSchema.extend(optionalConnectionIdField)
+        : planWebsiteWorkflowInputSchema,
       outputSchema,
       annotations: readOnlyAnnotations,
     },
-    async (input) =>
-      runTool(
+    async (input) => {
+      if (bound) {
+        const { connection_id, ...planInput } = input as typeof input & {
+          connection_id?: string;
+        };
+        return executeTool("plan_website_workflow", async () =>
+          scopedResult(
+            await bound.runner.run(connection_id, (browser, context) =>
+              bound.forContext(browser, context).planWorkflow(planInput),
+            ),
+          ),
+        );
+      }
+      return runTool(
         "plan_website_workflow",
         () => workflow.planWorkflow(input),
         browserOperationLock,
-      ),
+      );
+    },
   );
 
   server.registerTool(
     "approve_workflow_tasks",
     {
-      description: "Request one trusted task-scope authorization for the selected operations in the immutable workflow plan. The server binds that authorization to the exact site, plan, targets, proposed changes, and permitted operation scopes. " + LEGACY_UNBOUND_NOTE,
-      inputSchema: approveWorkflowTasksInputSchema,
+      description: "Request one trusted task-scope authorization for the selected operations in the immutable workflow plan. The server binds that authorization to the exact site, plan, targets, proposed changes, and permitted operation scopes." + boundNote,
+      inputSchema: bound
+        ? approveWorkflowTasksInputSchema.extend(optionalConnectionIdField)
+        : approveWorkflowTasksInputSchema,
       outputSchema,
       annotations: {
         readOnlyHint: false,
@@ -92,16 +157,34 @@ export function registerWorkflowTools(
         openWorldHint: false,
       },
     },
-    async (input) =>
-      runTool("approve_workflow_tasks", async () =>
-        workflow.approveTasks(input)),
+    async (input) => {
+      if (bound) {
+        const { connection_id, ...approveInput } = input as typeof input & {
+          connection_id?: string;
+        };
+        return executeTool("approve_workflow_tasks", async () => {
+          const { context, service } = await resolveOwned(
+            approveInput.workflow_id,
+            connection_id,
+          );
+          const result = await bound.runner.withBinding(context, () =>
+            service.approveTasks(approveInput),
+          );
+          return { ...result, connectionId: context.connectionId, cms: context.cms };
+        });
+      }
+      return runTool("approve_workflow_tasks", async () =>
+        workflow.approveTasks(input));
+    },
   );
 
   server.registerTool(
     "execute_website_workflow",
     {
-      description: "Execute tasks covered by the active bounded workflow authorization serially within the requested deadline and browser-action budget. Routine Save is included when listed in scope; Publish is never inferred. " + LEGACY_UNBOUND_NOTE,
-      inputSchema: executeWorkflowInputSchema,
+      description: "Execute tasks covered by the active bounded workflow authorization serially within the requested deadline and browser-action budget. Routine Save is included when listed in scope; Publish is never inferred." + boundNote,
+      inputSchema: bound
+        ? executeWorkflowInputSchema.extend(optionalConnectionIdField)
+        : executeWorkflowInputSchema,
       outputSchema,
       annotations: {
         readOnlyHint: false,
@@ -110,9 +193,26 @@ export function registerWorkflowTools(
         openWorldHint: false,
       },
     },
-    async (input) =>
-      runTool("execute_website_workflow", () =>
-        workflow.executeWorkflow(input)),
+    async (input) => {
+      if (bound) {
+        const { connection_id, ...executeInput } = input as typeof input & {
+          connection_id?: string;
+        };
+        return executeTool("execute_website_workflow", async () => {
+          const { context, service } = await resolveOwned(
+            executeInput.workflow_id,
+            connection_id,
+          );
+          return scopedResult(
+            await bound.runner.runContext(context, () =>
+              service.executeWorkflow(executeInput),
+            ),
+          );
+        });
+      }
+      return runTool("execute_website_workflow", () =>
+        workflow.executeWorkflow(input));
+    },
   );
 
   server.registerTool(
@@ -129,8 +229,14 @@ export function registerWorkflowTools(
       },
     },
     async ({ workflow_id }) =>
-      runTool("cancel_website_workflow", async () =>
-        workflow.cancelWorkflow(workflow_id)),
+      runTool("cancel_website_workflow", async () => {
+        const owned = bound?.find(workflow_id);
+        const service = owned?.service ?? workflow;
+        const result = service.cancelWorkflow(workflow_id);
+        return owned
+          ? { ...result, connectionId: owned.context.connectionId, cms: owned.context.cms }
+          : result;
+      }),
   );
 
   server.registerTool(
@@ -142,8 +248,14 @@ export function registerWorkflowTools(
       annotations: readOnlyAnnotations,
     },
     async ({ workflow_id }) =>
-      runTool("get_workflow_status", async () =>
-        workflow.getWorkflowStatus(workflow_id)),
+      runTool("get_workflow_status", async () => {
+        const owned = bound?.find(workflow_id);
+        const service = owned?.service ?? workflow;
+        const result = service.getWorkflowStatus(workflow_id);
+        return owned
+          ? { ...result, connectionId: owned.context.connectionId, cms: owned.context.cms }
+          : result;
+      }),
   );
 
   server.registerTool(
@@ -155,8 +267,14 @@ export function registerWorkflowTools(
       annotations: readOnlyAnnotations,
     },
     async ({ workflow_id }) =>
-      runTool("get_workflow_qa_report", async () =>
-        workflow.getQaReport(workflow_id)),
+      runTool("get_workflow_qa_report", async () => {
+        const owned = bound?.find(workflow_id);
+        const service = owned?.service ?? workflow;
+        const result = service.getQaReport(workflow_id);
+        return owned
+          ? { ...result, connectionId: owned.context.connectionId, cms: owned.context.cms }
+          : result;
+      }),
   );
 
   server.registerTool(

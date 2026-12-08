@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   MutationApprovalError,
   MutationApprovalGuard,
+  runWithConnectionBinding,
   type MutationProposalInput,
 } from "./mutation-approval.js";
 import { McpHumanApprovalPrompt } from "./mcp-human-approval.js";
@@ -443,4 +444,45 @@ test("approval receipts are opaque and excluded from proposal serialization", as
   assert.equal(JSON.stringify(authorization.receipt), "{}");
   assert.doesNotMatch(JSON.stringify(authorization.proposal), /nonce|token|receipt/i);
   assert.doesNotMatch(formatProposalForHuman(authorization.proposal), /nonce|token|receipt/i);
+});
+
+const bindingA = { connectionId: "conn-a", cms: "squarespace", epoch: "epoch-1" };
+const bindingB = { connectionId: "conn-b", cms: "squarespace", epoch: "epoch-1" };
+const bindingA2 = { connectionId: "conn-a", cms: "squarespace", epoch: "epoch-2" };
+
+test("approval granted under one connection cannot replay under another or after reconnect", async () => {
+  const approval = new MutationApprovalGuard({ requestApproval: async () => true });
+  const authorization = await runWithConnectionBinding(bindingA, () =>
+    approval.requestApproval(proposalInput));
+  assert.deepEqual(authorization.proposal.connection, bindingA);
+  // Same connection + epoch: works.
+  await runWithConnectionBinding(bindingA, () =>
+    approval.runAuthorized(authorization.proposal, authorization.receipt, async () => {
+      approval.assertAuthorized({
+        scope: "content.section.create", provider: "squarespace", websiteId: "site-1",
+        pageId: "home-1", action: "content.add_text_section",
+        targetResource: "page:home-1:bottom-section", payload: proposalInput.payload,
+      });
+    }));
+  // Fresh approval under A, replay attempt under B and under A/new-epoch.
+  for (const other of [bindingB, bindingA2]) {
+    const auth2 = await runWithConnectionBinding(bindingA, () =>
+      approval.requestApproval(proposalInput));
+    await assert.rejects(
+      runWithConnectionBinding(other, () =>
+        approval.runAuthorized(auth2.proposal, auth2.receipt, async () => {})),
+      { reason: "scope_mismatch" },
+    );
+  }
+});
+
+test("unbound legacy approval cannot be used inside a bound connection context", async () => {
+  const approval = new MutationApprovalGuard({ requestApproval: async () => true });
+  const authorization = await approval.requestApproval(proposalInput);
+  assert.equal(authorization.proposal.connection, undefined);
+  await assert.rejects(
+    runWithConnectionBinding(bindingA, () =>
+      approval.runAuthorized(authorization.proposal, authorization.receipt, async () => {})),
+    { reason: "scope_mismatch" },
+  );
 });

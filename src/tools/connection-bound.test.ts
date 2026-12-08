@@ -256,3 +256,60 @@ test("mutation tool is refused before approval while non-legacy connection is se
     await server.close();
   }
 });
+
+test("bound mutation executes on the selected non-legacy connection with bound approval", async () => {
+  const { runner, selection, otherId } = await setup();
+  await selection.select(otherId);
+  const { getActiveConnectionBinding } = await import(
+    "../approval/mutation-approval.js"
+  );
+  let executedOn: string | undefined;
+  let approvalBinding: unknown;
+  const legacyContent = {
+    requestTextSectionApproval: async () => {
+      throw new Error("legacy approval path must not run");
+    },
+    addTextSection: async () => {
+      throw new Error("legacy execution path must not run");
+    },
+    revokeTextSectionApproval: () => {},
+  } as unknown as SquarespaceContentService;
+  const server = new McpServer({ name: "bound-mutation-test", version: "1.0.0" });
+  const client = new Client({ name: "bound-mutation-client", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  registerContentTools(server, legacyContent, new BrowserOperationLock(), {
+    runner,
+    makeContent: (browser) =>
+      ({
+        requestTextSectionApproval: async () => {
+          approvalBinding = getActiveConnectionBinding();
+          return { proposal: {}, receipt: {} };
+        },
+        addTextSection: async () => {
+          executedOn = (browser as unknown as { tag: string }).tag;
+          return { websiteId: "site-1", pageId: "home", saved: true, verified: true };
+        },
+        revokeTextSectionApproval: () => {},
+      }) as unknown as SquarespaceContentService,
+  });
+  try {
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const response = await client.callTool({
+      name: "add_text_section",
+      arguments: { website_id: "site-1", page_id: "home", text: "Hello world" },
+    });
+    assert.notEqual(response.isError, true);
+    const result = (response.structuredContent as { result: Record<string, unknown> }).result;
+    assert.equal(result.connectionId, otherId);
+    assert.equal(result.cms, "squarespace");
+    assert.equal(executedOn, "other-account");
+    assert.equal(
+      (approvalBinding as { connectionId: string }).connectionId,
+      otherId,
+    );
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});

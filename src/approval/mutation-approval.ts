@@ -16,7 +16,39 @@ export type MutationPermissionScope =
   | "design.update"
   | "settings.update";
 
+export interface ConnectionBinding {
+  readonly connectionId: string;
+  readonly cms: string;
+  readonly epoch: string;
+}
+
+const activeConnectionBinding = new AsyncLocalStorage<ConnectionBinding>();
+
+/** Runs work under one immutable connection context; approvals requested
+ * inside are bound to it and cannot be replayed under another connection
+ * or after reconnect (new epoch). */
+export function runWithConnectionBinding<T>(
+  binding: ConnectionBinding,
+  operation: () => Promise<T>,
+): Promise<T> {
+  return activeConnectionBinding.run({ ...binding }, operation);
+}
+
+export function getActiveConnectionBinding(): ConnectionBinding | undefined {
+  const binding = activeConnectionBinding.getStore();
+  return binding ? { ...binding } : undefined;
+}
+
+export function connectionBindingsEqual(
+  a: ConnectionBinding | undefined,
+  b: ConnectionBinding | undefined,
+): boolean {
+  return a !== undefined && b !== undefined &&
+    a.connectionId === b.connectionId && a.cms === b.cms && a.epoch === b.epoch;
+}
+
 export interface MutationProposalInput {
+  readonly connection?: ConnectionBinding;
   readonly provider: string;
   readonly websiteId: string;
   readonly pageId?: string;
@@ -86,7 +118,9 @@ export function createMutationProposal(
   if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
     throw new RangeError("Approval TTL must be a positive safe integer in milliseconds.");
   }
+  const connection = input.connection ?? getActiveConnectionBinding();
   const core = {
+    ...(connection === undefined ? {} : { connection: { ...connection } }),
     provider: input.provider,
     websiteId: input.websiteId,
     ...(input.pageId === undefined ? {} : { pageId: input.pageId }),
@@ -96,6 +130,8 @@ export function createMutationProposal(
     permissionScopes: [...new Set(input.permissionScopes)].sort(),
   };
   if (
+    (connection !== undefined &&
+      (!connection.connectionId.trim() || !connection.cms.trim() || !connection.epoch.trim())) ||
     !core.provider.trim() ||
     !core.websiteId.trim() ||
     !core.action.trim() ||
@@ -152,6 +188,14 @@ export class MutationApprovalGuard {
     proposal: MutationProposal;
     receipt: MutationApprovalReceipt;
   }> {
+    const activeBinding = getActiveConnectionBinding();
+    if (input.connection !== undefined && activeBinding !== undefined &&
+      !connectionBindingsEqual(input.connection, activeBinding)) {
+      throw new MutationApprovalError(
+        "scope_mismatch",
+        "The approval proposal connection does not match the active connection context.",
+      );
+    }
     const proposal = createMutationProposal(input, this.now(), ttlMs);
     let accepted: boolean;
     try {
@@ -213,6 +257,7 @@ export class MutationApprovalGuard {
         "Workflow task grants must run through the task-scoped authorization boundary.",
       );
     }
+    assertProposalMatchesActiveBinding(proposal);
     this.consume(proposal, receipt);
     return activeAuthorization.run(
       { proposal, coreFingerprint: fingerprintProposalCore(proposal), expiresAt: Date.parse(proposal.expiresAt) },
@@ -232,6 +277,7 @@ export class MutationApprovalGuard {
     ) {
       throw new MutationApprovalError("invalid", "A bounded workflow task authorization is required.");
     }
+    assertProposalMatchesActiveBinding(proposal);
     if (!this.isAuthorizationValid(proposal, receipt)) {
       throw new MutationApprovalError("expired", "The task authorization is invalid, revoked, or expired.");
     }
@@ -261,6 +307,7 @@ export class MutationApprovalGuard {
   }
 
   assertAuthorized(input: {
+    connection?: ConnectionBinding;
     scope: MutationPermissionScope;
     provider: string;
     websiteId: string;
@@ -278,6 +325,18 @@ export class MutationApprovalGuard {
       throw new MutationApprovalError(
         "unavailable",
         "No trusted, proposal-specific human authorization is active; the mutation was blocked.",
+      );
+    }
+    const activeBinding = getActiveConnectionBinding();
+    if (
+      (activeBinding !== undefined &&
+        !connectionBindingsEqual(proposal.connection, activeBinding)) ||
+      (input.connection !== undefined &&
+        !connectionBindingsEqual(proposal.connection, input.connection))
+    ) {
+      throw new MutationApprovalError(
+        "scope_mismatch",
+        "The active approval was granted under a different connection context and cannot be replayed here.",
       );
     }
     const expectedCore = {
@@ -357,12 +416,24 @@ export class MutationApprovalGuard {
   }
 }
 
+function assertProposalMatchesActiveBinding(proposal: MutationProposal): void {
+  const activeBinding = getActiveConnectionBinding();
+  if (activeBinding !== undefined &&
+    !connectionBindingsEqual(proposal.connection, activeBinding)) {
+    throw new MutationApprovalError(
+      "scope_mismatch",
+      "The approval was granted under a different connection context and cannot be replayed here.",
+    );
+  }
+}
+
 function fingerprintProposal(proposal: MutationProposal): string {
   return sha256(stableStringify(proposal));
 }
 
 function fingerprintProposalCore(proposal: MutationProposal): string {
   return sha256(stableStringify({
+    ...(proposal.connection === undefined ? {} : { connection: proposal.connection }),
     provider: proposal.provider,
     websiteId: proposal.websiteId,
     ...(proposal.pageId === undefined ? {} : { pageId: proposal.pageId }),

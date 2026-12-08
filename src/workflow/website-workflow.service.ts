@@ -11,6 +11,7 @@ import {
   MutationApprovalError,
   MutationApprovalGuard,
   type MutationAuthorization,
+  type ConnectionBinding,
   type MutationProposalInput,
 } from "../approval/mutation-approval.js";
 import {
@@ -50,7 +51,25 @@ export class WebsiteWorkflowService {
     private readonly mutationApproval: MutationApprovalGuard,
     private readonly now: () => Date = () => new Date(),
     private readonly createId: () => string = randomUUID,
+    private readonly connectionOptions: {
+      readonly connection?: ConnectionBinding;
+      readonly assertContextCurrent?: () => Promise<void>;
+    } = {},
   ) {}
+
+  get connectionBinding(): ConnectionBinding | undefined {
+    return this.connectionOptions.connection
+      ? { ...this.connectionOptions.connection }
+      : undefined;
+  }
+
+  hasWorkflow(workflowId: string): boolean {
+    return this.workflows.has(workflowId);
+  }
+
+  private async assertConnectionCurrent(): Promise<void> {
+    await this.connectionOptions.assertContextCurrent?.();
+  }
 
   analyzeRequirements(rawInput: unknown): {
     brief: ClientBrief;
@@ -99,6 +118,7 @@ export class WebsiteWorkflowService {
   async planWorkflow(rawInput: unknown): Promise<{
     workflowId: string;
     fingerprint: string;
+    connectionId: string | null;
     cms: string;
     website: { id: string; name: string; url: string };
     status: WebsiteWorkflow["status"];
@@ -191,6 +211,7 @@ export class WebsiteWorkflowService {
     const createdAt = this.now().toISOString();
     const fingerprint = hashPlan({
       workflowId,
+      connection: this.connectionOptions.connection ?? null,
       cms: input.cms,
       website,
       brief: input.brief,
@@ -214,6 +235,7 @@ export class WebsiteWorkflowService {
     return {
       workflowId,
       fingerprint,
+      connectionId: this.connectionOptions.connection?.connectionId ?? null,
       cms: workflow.cms,
       website: workflow.website,
       status: workflow.status,
@@ -231,6 +253,8 @@ export class WebsiteWorkflowService {
   async approveTasks(rawInput: unknown): Promise<{
     workflowId: string;
     fingerprint: string;
+    connectionId: string | null;
+    cms: string;
     approvedTaskIds: string[];
     remainingApprovals: string[];
   }> {
@@ -278,6 +302,9 @@ export class WebsiteWorkflowService {
       const operations = selectedTasks.map((task) => this.proposalForTask(workflow, task));
       const permissionScopes = [...new Set(operations.flatMap((operation) => operation.permissionScopes))];
       authorization = await this.mutationApproval.requestApproval({
+        ...(this.connectionOptions.connection
+          ? { connection: this.connectionOptions.connection }
+          : {}),
         provider: workflow.cms,
         websiteId: workflow.website.id,
         action: "workflow.execute",
@@ -364,6 +391,8 @@ export class WebsiteWorkflowService {
     return {
       workflowId: workflow.id,
       fingerprint: workflow.fingerprint,
+      connectionId: this.connectionOptions.connection?.connectionId ?? null,
+      cms: workflow.cms,
       approvedTaskIds: approved,
       remainingApprovals: workflow.tasks
         .filter((task) => task.approvalRequired && !task.approved && task.status !== "unsupported")
@@ -457,6 +486,8 @@ export class WebsiteWorkflowService {
 
   async executeWorkflow(rawInput: unknown): Promise<{
     workflowId: string;
+    connectionId: string | null;
+    cms: string;
     status: WebsiteWorkflow["status"];
     executedTaskIds: string[];
     executedTasks: Array<{
@@ -515,6 +546,8 @@ export class WebsiteWorkflowService {
     workflow: WebsiteWorkflow,
   ): Promise<{
     workflowId: string;
+    connectionId: string | null;
+    cms: string;
     status: WebsiteWorkflow["status"];
     executedTaskIds: string[];
     executedTasks: Array<{
@@ -566,6 +599,7 @@ export class WebsiteWorkflowService {
     let authorizedOperationCount = 0;
     let executionStatus: ExecutionMetrics["status"] = "succeeded";
     try {
+      await this.assertConnectionCurrent();
       controller.startStage("website_verification");
       controller.checkpoint();
       const verifiedWebsite = await awaitExecutionOperation(
@@ -604,6 +638,18 @@ export class WebsiteWorkflowService {
       workflow.updatedAt = this.now().toISOString();
       for (const task of workflow.tasks) {
         controller.checkpoint();
+        try {
+          await this.assertConnectionCurrent();
+        } catch (error) {
+          if (task.status === "pending" || task.status === "blocked") {
+            task.status = "blocked";
+            task.error = "The connection context is no longer current; execution stopped before this task. Reconnect, replan, and re-approve.";
+          }
+          executionStatus = "failed";
+          workflow.status = "awaiting_approval";
+          this.releaseWorkflowAuthorization(workflow, "revoked");
+          throw error;
+        }
         if (executedTaskIds.length >= input.max_tasks) break;
         if (task.status === "unsupported" || task.status === "succeeded") continue;
         if (task.status === "interrupted") {
@@ -746,6 +792,7 @@ export class WebsiteWorkflowService {
               workflow.taskAuthorization.baselineFingerprints[latestBaseline.resourceKey] = latestBaseline.fingerprint;
             }
           }
+          await this.assertConnectionCurrent();
           task.status = "succeeded";
           delete task.error;
           executedTaskIds.push(task.id);
@@ -831,6 +878,8 @@ export class WebsiteWorkflowService {
 
     return {
       workflowId: workflow.id,
+      connectionId: this.connectionOptions.connection?.connectionId ?? null,
+      cms: workflow.cms,
       status: workflow.status,
       executedTaskIds,
       executedTasks,

@@ -120,7 +120,7 @@ test("connection tools expose only redacted metadata and isolate selections per 
     });
     assert.equal((selected.structuredContent as {
       result: { websiteEditingToolsBound: boolean };
-    }).result.websiteEditingToolsBound, false);
+    }).result.websiteEditingToolsBound, true);
     const listedByA = await clientA.callTool({ name: "list_connections", arguments: {} });
     const listedByB = await clientB.callTool({ name: "list_connections", arguments: {} });
     assert.equal((listedByA.structuredContent as {

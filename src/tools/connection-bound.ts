@@ -5,6 +5,7 @@ import {
   ConnectionRegistry,
   ConnectionSelection,
 } from "../connections/connection-registry.js";
+import { runWithConnectionBinding } from "../approval/mutation-approval.js";
 import {
   ConnectionRegistryError,
   type ConnectionContext,
@@ -43,6 +44,22 @@ export interface BoundConnectionRunner {
   readonly legacyConnectionId: ConnectionId | undefined;
   /** Resolve the immutable context without running browser work. */
   resolve(connectionId?: ConnectionId): Promise<ConnectionContext>;
+  /** Fail closed if the context epoch is no longer current. */
+  assertCurrent(context: ConnectionContext): Promise<void>;
+  /** Run under the context's approval binding without browser work
+   * (e.g. requesting human approval before execution). */
+  withBinding<T>(
+    context: ConnectionContext,
+    operation: () => Promise<T>,
+  ): Promise<T>;
+  /** Execute against a previously resolved immutable context. */
+  runContext<T>(
+    context: ConnectionContext,
+    operation: (
+      browser: SquarespaceBrowserService,
+      context: ConnectionContext,
+    ) => Promise<T>,
+  ): Promise<BoundResult<T>>;
   run<T>(
     connectionId: ConnectionId | undefined,
     operation: (
@@ -74,6 +91,50 @@ export class ConnectionBoundRunner implements BoundConnectionRunner {
     return this.selection.capture(connectionId);
   }
 
+  async assertCurrent(context: ConnectionContext): Promise<void> {
+    await this.registry.assertContextCurrent(context);
+  }
+
+  async withBinding<T>(
+    context: ConnectionContext,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    await this.assertCurrent(context);
+    const result = await runWithConnectionBinding(
+      {
+        connectionId: context.connectionId,
+        cms: context.cms,
+        epoch: context.epoch,
+      },
+      operation,
+    );
+    await this.assertCurrent(context);
+    return result;
+  }
+
+  async runContext<T>(
+    context: ConnectionContext,
+    operation: (
+      browser: SquarespaceBrowserService,
+      context: ConnectionContext,
+    ) => Promise<T>,
+  ): Promise<BoundResult<T>> {
+    const result = await this.adapter.runBound(
+      context,
+      (candidate) => this.registry.assertContextCurrent(candidate),
+      (browser) =>
+        runWithConnectionBinding(
+          {
+            connectionId: context.connectionId,
+            cms: context.cms,
+            epoch: context.epoch,
+          },
+          () => operation(browser, context),
+        ),
+    );
+    return { connectionId: context.connectionId, cms: context.cms, result };
+  }
+
   async run<T>(
     connectionId: ConnectionId | undefined,
     operation: (
@@ -82,12 +143,7 @@ export class ConnectionBoundRunner implements BoundConnectionRunner {
     ) => Promise<T>,
   ): Promise<BoundResult<T>> {
     const context = await this.selection.capture(connectionId);
-    const result = await this.adapter.runBound(
-      context,
-      (candidate) => this.registry.assertContextCurrent(candidate),
-      (browser) => operation(browser, context),
-    );
-    return { connectionId: context.connectionId, cms: context.cms, result };
+    return this.runContext(context, operation);
   }
 
   assertLegacyToolAllowed(toolName: string): void {

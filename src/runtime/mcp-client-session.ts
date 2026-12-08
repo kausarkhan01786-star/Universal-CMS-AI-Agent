@@ -150,13 +150,12 @@ export class McpClientSession {
 
     const editPlanExecution = new EditPlanExecutionService(this.workflow, lock);
 
-    // Milestone 3: discovery/inspection tools are connection-bound when a
-    // connection adapter is present. Each bound call resolves an immutable
-    // ConnectionContext (explicit id > session selection > unique
-    // connected, else fail closed) and runs on that connection's isolated
-    // browser runtime. Mutation/unbound tools receive the same runner as
-    // a guard: they are refused while a non-legacy connection is selected
-    // instead of silently acting on the legacy account.
+    // Milestones 3-4: discovery/inspection and mutation tools are
+    // connection-bound when a connection adapter is present. Each bound
+    // call resolves an immutable ConnectionContext (explicit id > session
+    // selection > unique connected, else fail closed) and runs on that
+    // connection's isolated browser runtime. Commerce API reads stay
+    // legacy/guarded: env credentials belong to one site.
     const boundRunner = options.squarespaceConnectionAdapter
       ? new ConnectionBoundRunner(
           this.connectionRegistry,
@@ -180,6 +179,101 @@ export class McpClientSession {
         websiteMapCache,
         connectionId,
       );
+
+    // Milestone 4: mutation services are created per connection context
+    // (connectionId + epoch) on that connection's browser runtime and
+    // cached for the epoch's lifetime, so plans/approvals/execution/
+    // verification stay bound to one immutable context. A reconnect
+    // (new epoch) gets fresh services; old plans cannot execute.
+    interface BoundServices {
+      context: import("../connections/connection-types.js").ConnectionContext;
+      workflow: WebsiteWorkflowService;
+      editPlanExecution: EditPlanExecutionService;
+      settingsPlanner: SettingsChangePlanner;
+    }
+    const boundServices = new Map<string, BoundServices>();
+    const makeContent = (boundBrowser: SquarespaceBrowserService) => {
+      const boundPages = makePages(boundBrowser);
+      return new SquarespaceContentService(
+        boundBrowser,
+        boundPages,
+        new PageBackupService(boundPages, boundBrowser),
+        this.mutationApproval,
+      );
+    };
+    const forContext = (
+      boundBrowser: SquarespaceBrowserService,
+      context: import("../connections/connection-types.js").ConnectionContext,
+    ): BoundServices => {
+      const key = `${context.connectionId}:${context.epoch}`;
+      const existing = boundServices.get(key);
+      if (existing) return existing;
+      const boundPages = makePages(boundBrowser);
+      const boundContent = makeContent(boundBrowser);
+      const isLegacy = boundRunner?.legacyConnectionId === context.connectionId;
+      const boundWorkflow = new WebsiteWorkflowService(
+        new Map([
+          [
+            "squarespace",
+            new SquarespaceWorkflowAdapter(
+              {
+                browserProvider: new PlaywrightBrowserProvider(
+                  boundBrowser,
+                  boundPages,
+                ),
+                pages: boundPages,
+                design: makeDesign(boundBrowser),
+                settings: new SquarespaceNavigationSeoSettingsService(
+                  boundBrowser,
+                  boundPages,
+                ),
+                backups: new PageBackupService(boundPages, boundBrowser),
+                content: boundContent,
+                commerce: new SquarespaceCommerceService(
+                  boundBrowser,
+                  commerceProvider,
+                ),
+              },
+              lock,
+              { commerceConnectionBound: isLegacy },
+            ),
+          ],
+        ]),
+        this.mutationApproval,
+        undefined,
+        undefined,
+        {
+          connection: {
+            connectionId: context.connectionId,
+            cms: context.cms,
+            epoch: context.epoch,
+          },
+          assertContextCurrent: () =>
+            boundRunner!.assertCurrent(context),
+        },
+      );
+      const services: BoundServices = {
+        context,
+        workflow: boundWorkflow,
+        editPlanExecution: new EditPlanExecutionService(boundWorkflow, lock),
+        settingsPlanner: new SettingsChangePlanner(
+          new Map([
+            [
+              "squarespace",
+              new SquarespaceSettingsPlanningProvider(
+                boundBrowser,
+                new SquarespaceNavigationSeoSettingsService(
+                  boundBrowser,
+                  boundPages,
+                ),
+              ),
+            ],
+          ]),
+        ),
+      };
+      boundServices.set(key, services);
+      return services;
+    };
 
     // Register all production tool groups onto this session's McpServer
     registerPagesTools(
@@ -212,7 +306,12 @@ export class McpClientSession {
       lock,
       boundRunner ? { runner: boundRunner, makeDesign } : undefined,
     );
-    registerContentTools(this.server, content, lock, boundRunner);
+    registerContentTools(
+      this.server,
+      content,
+      lock,
+      boundRunner ? { runner: boundRunner, makeContent } : undefined,
+    );
     registerCommerceTools(this.server, commerce, lock, boundRunner);
     registerNavigationSeoSettingsTools(
       this.server,
@@ -233,11 +332,57 @@ export class McpClientSession {
       this.server,
       settingsChangePlanner,
       lock,
-      boundRunner,
+      boundRunner
+        ? {
+            runner: boundRunner,
+            forContext: (boundBrowser, context) =>
+              forContext(boundBrowser, context).settingsPlanner,
+            findPlan: (planId) => {
+              for (const services of boundServices.values()) {
+                if (services.settingsPlanner.getSettingsChangePlan(planId)) {
+                  return {
+                    planner: services.settingsPlanner,
+                    context: services.context,
+                  };
+                }
+              }
+              return undefined;
+            },
+          }
+        : undefined,
     );
     registerSettingsExecutionTools(this.server, settingsExecution, lock);
-    registerWorkflowTools(this.server, this.workflow, lock, boundRunner);
-    registerEditPlanExecutionTools(this.server, editPlanExecution, boundRunner);
+    registerWorkflowTools(
+      this.server,
+      this.workflow,
+      lock,
+      boundRunner
+        ? {
+            runner: boundRunner,
+            forContext: (boundBrowser, context) =>
+              forContext(boundBrowser, context).workflow,
+            find: (workflowId) => {
+              for (const services of boundServices.values()) {
+                if (services.workflow.hasWorkflow(workflowId)) {
+                  return { service: services.workflow, context: services.context };
+                }
+              }
+              return undefined;
+            },
+          }
+        : undefined,
+    );
+    registerEditPlanExecutionTools(
+      this.server,
+      editPlanExecution,
+      boundRunner
+        ? {
+            runner: boundRunner,
+            forContext: (boundBrowser, context) =>
+              forContext(boundBrowser, context).editPlanExecution,
+          }
+        : undefined,
+    );
     registerHeroTools(this.server);
     registerUnderstandingTools(
       this.server,
