@@ -10,6 +10,7 @@ const SAFE_FIELDS = new Set([
   "loginFormVisible",
   "operation",
   "pageCount",
+  "reason",
   "resultCount",
   "retryCount",
   "screenshotCount",

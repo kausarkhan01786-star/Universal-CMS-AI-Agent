@@ -173,6 +173,8 @@ export class PageBackupService {
       const pageScreenshot = await frame.locator("body").screenshot({
         type: "png",
         mask: fullPageMasks,
+        timeout: 90_000,
+        animations: "disabled",
       });
       const pageScreenshotPath = this.screenshotPath(snapshotId, "page.png");
       await this.writeNewFile(pageScreenshotPath, pageScreenshot);
@@ -212,6 +214,8 @@ export class PageBackupService {
           image = await sectionLocator.screenshot({
             type: "png",
             mask: sectionHasSensitiveText(section) ? [sectionLocator] : [],
+            timeout: 20_000,
+            animations: "disabled",
           });
         } catch {
           screenshots.push({

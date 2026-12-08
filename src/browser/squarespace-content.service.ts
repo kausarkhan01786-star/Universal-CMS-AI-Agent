@@ -31,7 +31,7 @@ import type {
   SquarespaceBrowserService,
   WebsiteSummary,
 } from "./squarespace-browser.service.js";
-import { logInfo } from "../utils/logger.js";
+import { logError, logInfo } from "../utils/logger.js";
 
 const SECTION_SELECTOR = SQUARESPACE_PAGE_SECTION_SELECTOR;
 const BLOCK_SELECTOR = "[data-block-type]";
@@ -200,20 +200,28 @@ export class SquarespaceContentService {
           !error.mutationOutcomeUncertain
         ? new ExecutionStoppedError(error.reason, true)
         : error;
+      const status = stopped instanceof ExecutionStoppedError
+        ? stopped.reason === "cancelled"
+          ? "cancelled"
+          : stopped.reason === "timed_out"
+            ? "timed_out"
+            : stopped.reason === "browser_operation_timeout"
+              ? "browser_operation_timed_out"
+              : stopped.reason === "api_request_timeout"
+                ? "api_request_timed_out"
+            : "interrupted"
+        : "failed";
       if (ownedController) {
-        const status = stopped instanceof ExecutionStoppedError
-          ? stopped.reason === "cancelled"
-            ? "cancelled"
-            : stopped.reason === "timed_out"
-              ? "timed_out"
-              : stopped.reason === "browser_operation_timeout"
-                ? "browser_operation_timed_out"
-                : stopped.reason === "api_request_timeout"
-                  ? "api_request_timed_out"
-              : "interrupted"
-          : "failed";
         logInfo("content_execution_metrics", ownedController.finish(status));
       }
+      // Pinpointable failure diagnostics: error name/code, stop reason and
+      // status only — the logger allowlist drops anything else.
+      logError("content_execution_failed", stopped, {
+        status,
+        ...(stopped instanceof ExecutionStoppedError
+          ? { reason: stopped.reason }
+          : {}),
+      });
       throw stopped;
     } finally {
       this.approval.revoke(

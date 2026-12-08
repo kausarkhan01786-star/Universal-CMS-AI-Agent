@@ -343,3 +343,51 @@ test("listWebsites distinguishes a confirmed login page from an unresolved dashb
     await service.close();
   }
 });
+
+test("openWebsiteUrl skips the reload when already on the target URL", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "squarespace-skip-navigation-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  const page = fakePage("https://example-site.squarespace.com/config/pages/");
+  let gotoCount = 0;
+  (page as unknown as { goto(destination: string): Promise<void> }).goto =
+    async () => { gotoCount += 1; };
+  const service = new SquarespaceBrowserService({
+    profileDirectory: join(root, "profile"),
+    launchPersistentContext: async () => fakeContext([page]),
+  });
+  const internals = service as unknown as {
+    websiteDestinations: Map<string, { id: string; name: string; url: string }>;
+  };
+  internals.websiteDestinations.set("site-1", {
+    id: "site-1",
+    name: "Example",
+    url: "https://example-site.squarespace.com/config",
+  });
+
+  // Same origin+path (trailing slash differs): no reload.
+  await service.openWebsiteUrl(
+    "site-1",
+    "https://example-site.squarespace.com/config/pages",
+  );
+  assert.equal(gotoCount, 0);
+
+  // Different path on the same site: navigates.
+  await service.openWebsiteUrl(
+    "site-1",
+    "https://example-site.squarespace.com/config/settings",
+  );
+  assert.equal(gotoCount, 1);
+
+  // Cross-origin destination still fails closed before any skip/navigation,
+  // even though the browser is already sitting on that exact URL.
+  await assert.rejects(
+    service.openWebsiteUrl(
+      "site-1",
+      "https://example-site.squarespace.com/config/pages/",
+    ).then(() =>
+      service.openWebsiteUrl("site-1", "https://other-site.squarespace.com/config/pages")),
+    { code: "INVALID_URL" },
+  );
+  assert.equal(gotoCount, 1);
+  await service.close();
+});

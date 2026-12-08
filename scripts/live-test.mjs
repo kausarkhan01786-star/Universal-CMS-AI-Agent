@@ -387,6 +387,21 @@ export async function runLiveTest(options, deps = {}) {
       { website_id: website.id, page_id: homeId, connection_id: connectionId });
     step("create_page_snapshot", "pass", { snapshot: snapshot?.snapshotId ?? snapshot?.id ?? "created" });
 
+    // generate_edit_plan needs a cached website map; build it first.
+    // Fail-soft: a partial here must not block the mutation test.
+    if (toolNames.has("inspect_entire_website")) {
+      try {
+        await client.callTool("inspect_entire_website", {
+          website_id: website.id,
+          connection_id: connectionId,
+        });
+        step("inspect_entire_website", "pass");
+      } catch (error) {
+        step("inspect_entire_website", "partial", { error: error.message });
+        log(`(inspect_entire_website partial: ${error.message} — plan generation চেষ্টা চলবে।)`);
+      }
+    }
+
     if (toolNames.has("generate_edit_plan")) {
       try {
         const plan = await client.callTool("generate_edit_plan", {

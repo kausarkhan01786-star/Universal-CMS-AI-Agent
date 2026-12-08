@@ -27,6 +27,8 @@ import { logError, logInfo } from "../utils/logger.js";
 const ACCOUNT_DASHBOARD_URL = "https://account.squarespace.com/";
 const LOGIN_URL = "https://login.squarespace.com/";
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** Squarespace config pages can load slowly; navigation gets a higher cap. */
+const NAVIGATION_TIMEOUT_MS = 60_000;
 const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60_000;
 const MAX_LOGIN_TIMEOUT_MS = 10 * 60_000;
 
@@ -362,7 +364,15 @@ export class SquarespaceBrowserService {
         "Page navigation must stay on the selected Squarespace website.",
       );
     }
-    await this.navigate(await this.getPage(), target.toString(), execution);
+    const page = await this.getPage();
+    // Identity/origin checks above already passed. If the browser is already
+    // on the target URL, skip the goto: reloading the heavy Squarespace
+    // config app is slow and can time out during backup/inspection.
+    if (isSameNavigationTarget(page.url(), target)) {
+      (execution ?? currentBrowserExecutionContext())?.checkpoint();
+      return;
+    }
+    await this.navigate(page, target.toString(), execution);
   }
 
   cancelActiveNavigation(): void {
@@ -613,10 +623,11 @@ export class SquarespaceBrowserService {
   ): Promise<void> {
     const url = assertAllowedSquarespaceUrl(destination);
     const context = execution ?? currentBrowserExecutionContext();
+    const timeoutCapMs = Math.max(this.timeoutMs, NAVIGATION_TIMEOUT_MS);
     try {
       const navigation = page.goto(url.toString(), {
         waitUntil: "domcontentloaded",
-        timeout: Math.max(1, Math.min(this.timeoutMs, context?.remainingMs ?? this.timeoutMs)),
+        timeout: Math.max(1, Math.min(timeoutCapMs, context?.remainingMs ?? timeoutCapMs)),
       });
       if (context) {
         await awaitPlaywrightOperation(
@@ -747,6 +758,22 @@ export class SquarespaceBrowserService {
     }
     return fileName;
   }
+}
+
+function isSameNavigationTarget(currentUrl: string, target: URL): boolean {
+  let current: URL;
+  try {
+    current = new URL(currentUrl);
+  } catch {
+    return false;
+  }
+  const normalizePath = (pathname: string): string =>
+    pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  return (
+    current.origin === target.origin &&
+    normalizePath(current.pathname) === normalizePath(target.pathname) &&
+    current.search === target.search
+  );
 }
 
 function isSquarespaceUrl(value: string): boolean {

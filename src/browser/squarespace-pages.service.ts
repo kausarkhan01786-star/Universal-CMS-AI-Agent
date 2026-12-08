@@ -2219,8 +2219,11 @@ export class SquarespacePagesService {
   private async waitForPageFrame(page: Page, targetUrl: URL): Promise<Frame> {
     const targetPath = normalizePath(targetUrl.pathname);
     const execution = currentBrowserExecutionContext();
+    // The preview frame can take longer than the default operation timeout
+    // to render on a slow connection; allow up to 60s, still bounded by the
+    // execution deadline.
     const deadline = Math.min(
-      Date.now() + this.timeoutMs,
+      Date.now() + Math.max(this.timeoutMs, 60_000),
       execution?.deadlineAt ?? Number.POSITIVE_INFINITY,
     );
     let matchingFrame: Frame | undefined;

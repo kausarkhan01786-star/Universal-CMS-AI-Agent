@@ -15,6 +15,7 @@ import type {
 import { buildWebsiteUnderstanding } from "./semantic-classifier.js";
 import { resolveTarget } from "./target-selector.js";
 import { generateEditPlan, generateCapabilityReport } from "./edit-plan-generator.js";
+import { SquarespaceBrowserError } from "../browser/browser-errors.js";
 
 export interface WebsiteUnderstandingServiceOptions {
   reconnaissance: WebsiteReconnaissanceService;
@@ -64,7 +65,10 @@ export class WebsiteUnderstandingService {
   ): Promise<EditPlan> {
     const understanding = await this.getCachedUnderstanding(websiteId);
     if (!understanding) {
-      throw new Error("No website map cached. Run inspect_entire_website first.");
+      throw new SquarespaceBrowserError(
+        "WEBSITE_MAP_NOT_CACHED",
+        "No website map cached. Run inspect_entire_website first.",
+      );
     }
 
     const targetResolution = await this.selectTarget({
