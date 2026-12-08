@@ -3,8 +3,9 @@
 Milestone 6 stabilizes the CMS-neutral surface every adapter implements
 against. Squarespace is the first adapter; Milestone 7 added a WordPress
 REST adapter (mock-verified, not live-verified) that passes the
-conformance suite below. Wix, Webflow, and Shopify adapters do not exist
-yet and must not be described as supported until they pass it too.
+conformance suite below. Milestone 8 added Wix/Webflow adapters and
+Milestone 9 a Shopify adapter (all mock-verified, not live-verified)
+that pass it too.
 
 Code entry point: `src/adapters/sdk.ts` (contract version `1`).
 Runnable skeleton: `examples/minimal-adapter.ts` — documentation-by-code

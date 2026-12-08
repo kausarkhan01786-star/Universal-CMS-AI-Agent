@@ -47,6 +47,8 @@ import { WixConnectionAdapter } from "../adapters/wix/wix-connection.adapter.js"
 import { registerWixTools } from "../tools/wix-tools.js";
 import { WebflowConnectionAdapter } from "../adapters/webflow/webflow-connection.adapter.js";
 import { registerWebflowTools } from "../tools/webflow-tools.js";
+import { ShopifyConnectionAdapter } from "../adapters/shopify/shopify-connection.adapter.js";
+import { registerShopifyTools } from "../tools/shopify-tools.js";
 import {
   ConnectionRegistry,
   ConnectionSelection,
@@ -66,6 +68,7 @@ export interface McpClientSessionOptions {
   wordpressConnectionAdapter?: WordPressConnectionAdapter | undefined;
   wixConnectionAdapter?: WixConnectionAdapter | undefined;
   webflowConnectionAdapter?: WebflowConnectionAdapter | undefined;
+  shopifyConnectionAdapter?: ShopifyConnectionAdapter | undefined;
   serverName?: string | undefined;
   serverVersion?: string | undefined;
 }
@@ -420,7 +423,7 @@ export class McpClientSession {
           }
         : undefined,
     );
-    if (options.squarespaceConnectionAdapter || options.wordpressConnectionAdapter || options.wixConnectionAdapter || options.webflowConnectionAdapter) {
+    if (options.squarespaceConnectionAdapter || options.wordpressConnectionAdapter || options.wixConnectionAdapter || options.webflowConnectionAdapter || options.shopifyConnectionAdapter) {
       registerConnectionTools(
         this.server,
         this.connectionRegistry,
@@ -455,6 +458,15 @@ export class McpClientSession {
         this.mutationApproval,
       );
     }
+    if (options.shopifyConnectionAdapter) {
+      registerShopifyTools(
+        this.server,
+        this.connectionRegistry,
+        this.connectionSelection,
+        options.shopifyConnectionAdapter,
+        this.mutationApproval,
+      );
+    }
   }
 
   async close(): Promise<void> {
@@ -486,6 +498,7 @@ export function createMcpClientSession(
     wordpressConnectionAdapter?: WordPressConnectionAdapter | undefined;
     wixConnectionAdapter?: WixConnectionAdapter | undefined;
     webflowConnectionAdapter?: WebflowConnectionAdapter | undefined;
+    shopifyConnectionAdapter?: ShopifyConnectionAdapter | undefined;
   } = {},
 ): McpClientSession {
   void transport; // transport is bound by the caller via session.server.connect(transport)
@@ -497,6 +510,7 @@ export function createMcpClientSession(
     wordpressConnectionAdapter: options.wordpressConnectionAdapter,
     wixConnectionAdapter: options.wixConnectionAdapter,
     webflowConnectionAdapter: options.webflowConnectionAdapter,
+    shopifyConnectionAdapter: options.shopifyConnectionAdapter,
     serverName: options.serverName,
     serverVersion: options.serverVersion,
   });

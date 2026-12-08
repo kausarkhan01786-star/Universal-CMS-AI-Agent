@@ -1,4 +1,4 @@
-export const CMS_IDS = ["squarespace", "wordpress", "wix", "webflow"] as const;
+export const CMS_IDS = ["squarespace", "wordpress", "wix", "webflow", "shopify"] as const;
 export type CmsId = typeof CMS_IDS[number];
 
 export const CAPABILITY_STATUSES = [

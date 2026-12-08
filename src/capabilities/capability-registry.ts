@@ -17,6 +17,7 @@ import { squarespaceCapabilityBindings } from "./providers/squarespace.js";
 import { wordpressCapabilityBindings } from "./providers/wordpress.js";
 import { wixCapabilityBindings } from "./providers/wix.js";
 import { webflowCapabilityBindings } from "./providers/webflow.js";
+import { shopifyCapabilityBindings } from "./providers/shopify.js";
 
 const capabilityDefinitions: readonly CapabilityDefinition[] = deepFreeze([
   {
@@ -408,6 +409,7 @@ export const capabilityRegistry = new CapabilityRegistry([
   ...wordpressCapabilityBindings,
   ...wixCapabilityBindings,
   ...webflowCapabilityBindings,
+  ...shopifyCapabilityBindings,
 ]);
 
 export const getCapabilitiesForCms = (cms: CmsId) =>

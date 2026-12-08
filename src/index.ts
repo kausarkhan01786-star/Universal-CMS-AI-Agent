@@ -23,6 +23,7 @@ import { SquarespaceConnectionRuntimeManager } from "./adapters/squarespace/squa
 import { WordPressConnectionAdapter } from "./adapters/wordpress/wordpress-connection.adapter.js";
 import { WixConnectionAdapter } from "./adapters/wix/wix-connection.adapter.js";
 import { WebflowConnectionAdapter } from "./adapters/webflow/webflow-connection.adapter.js";
+import { ShopifyConnectionAdapter } from "./adapters/shopify/shopify-connection.adapter.js";
 
 export interface StdioFactories {
   createRuntime(): SharedBrowserRuntime;
@@ -36,6 +37,7 @@ export interface StdioFactories {
     wordpressConnectionAdapter?: WordPressConnectionAdapter,
     wixConnectionAdapter?: WixConnectionAdapter,
     webflowConnectionAdapter?: WebflowConnectionAdapter,
+    shopifyConnectionAdapter?: ShopifyConnectionAdapter,
   ): McpClientSession;
 }
 
@@ -48,6 +50,7 @@ export interface StartStdioOptions {
   wordpressConnectionAdapter?: WordPressConnectionAdapter;
   wixConnectionAdapter?: WixConnectionAdapter;
   webflowConnectionAdapter?: WebflowConnectionAdapter;
+  shopifyConnectionAdapter?: ShopifyConnectionAdapter;
   installSignalHandlers?: boolean;
   loadEnvFile?: boolean;
 }
@@ -55,7 +58,7 @@ export interface StartStdioOptions {
 const defaultFactories: StdioFactories = {
   createRuntime: () => new SharedBrowserRuntime(),
   createTransport: () => new StdioServerTransport(),
-  createSession: (runtime, transport, connectionRegistry, squarespaceConnectionAdapter, operationLock, wordpressConnectionAdapter, wixConnectionAdapter, webflowConnectionAdapter) =>
+  createSession: (runtime, transport, connectionRegistry, squarespaceConnectionAdapter, operationLock, wordpressConnectionAdapter, wixConnectionAdapter, webflowConnectionAdapter, shopifyConnectionAdapter) =>
     createMcpClientSession(
       runtime,
       transport,
@@ -66,6 +69,7 @@ const defaultFactories: StdioFactories = {
         wordpressConnectionAdapter,
         wixConnectionAdapter,
         webflowConnectionAdapter,
+        shopifyConnectionAdapter,
       },
     ),
 };
@@ -141,6 +145,11 @@ export async function startStdioServer(options: StartStdioOptions = {}): Promise
     const webflowConnectionAdapter = options.webflowConnectionAdapter ??
       WebflowConnectionAdapter.fromEnvironment();
     connectionRegistry.registerAdapter(webflowConnectionAdapter);
+    // Shopify adapter: environment credentials only, bound to one
+    // connection; missing config fails closed at connect time.
+    const shopifyConnectionAdapter = options.shopifyConnectionAdapter ??
+      ShopifyConnectionAdapter.fromEnvironment();
+    connectionRegistry.registerAdapter(shopifyConnectionAdapter);
     transport = factories.createTransport();
     session = factories.createSession(
       runtime,
@@ -151,6 +160,7 @@ export async function startStdioServer(options: StartStdioOptions = {}): Promise
       wordpressConnectionAdapter,
       wixConnectionAdapter,
       webflowConnectionAdapter,
+      shopifyConnectionAdapter,
     );
     await session.server.connect(transport);
   } catch (startupError) {

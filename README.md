@@ -3,7 +3,7 @@
 
 One AI Agent. Multiple CMS Platforms. Complete Website Building. *(Vision — see current state below.)*
 
-An AI-powered website automation platform being built toward multi-CMS support: analyze website references, plan designs, build and edit CMS content, and perform responsive visual QA. **Today a partial Squarespace integration plus first-version WordPress, Wix, and Webflow API adapters exist, and no capability has been live-verified against a real account yet.** See [docs/capability-matrix.md](docs/capability-matrix.md) for the truthful per-operation status and [docs/live-test-plan.md](docs/live-test-plan.md) for the pending live validation.
+An AI-powered website automation platform being built toward multi-CMS support: analyze website references, plan designs, build and edit CMS content, and perform responsive visual QA. **Today a partial Squarespace integration plus first-version WordPress, Wix, Webflow, and Shopify API adapters exist, and no capability has been live-verified against a real account yet.** See [docs/capability-matrix.md](docs/capability-matrix.md) for the truthful per-operation status and [docs/live-test-plan.md](docs/live-test-plan.md) for the pending live validation.
 
 > **Previously known as: Squarespace MCP Server**
 
@@ -11,13 +11,13 @@ An AI-powered website automation platform being built toward multi-CMS support: 
 
 ## Project Vision
 
-**Universal CMS AI Agent** is being built to provide automation across multiple CMS platforms. The platform is architected for extensibility, with the long-term goal of supporting Squarespace, WordPress, Wix, and other major website builders in a unified workflow. **Currently, Squarespace is the first adapter and is partially implemented** (connection lifecycle, discovery/inspection, and approval-bound text-section editing; most mutations, settings execution, publishing, and commerce writes are unsupported). A first **WordPress REST adapter** also exists (Milestone 7): connection lifecycle, page/post/media discovery and inspection, approval-bound draft create/update, and separately approved publishing — **mock-verified only, not live-verified** against a real WordPress site. First **Wix** and **Webflow** adapters also exist (Milestone 8): connection lifecycle, CMS collection/item discovery and inspection, approval-bound draft item create/update (Webflow also separately approved item publishing; Wix writes only into the drafts shadow collection and has no publish tool) — **mock-verified only, not live-verified**. See [docs/feasibility-wix-webflow.md](docs/feasibility-wix-webflow.md) for each platform's honest capability ceiling.
+**Universal CMS AI Agent** is being built to provide automation across multiple CMS platforms. The platform is architected for extensibility, with the long-term goal of supporting Squarespace, WordPress, Wix, and other major website builders in a unified workflow. **Currently, Squarespace is the first adapter and is partially implemented** (connection lifecycle, discovery/inspection, and approval-bound text-section editing; most mutations, settings execution, publishing, and commerce writes are unsupported). A first **WordPress REST adapter** also exists (Milestone 7): connection lifecycle, page/post/media discovery and inspection, approval-bound draft create/update, and separately approved publishing — **mock-verified only, not live-verified** against a real WordPress site. First **Wix** and **Webflow** adapters also exist (Milestone 8): connection lifecycle, CMS collection/item discovery and inspection, approval-bound draft item create/update (Webflow also separately approved item publishing; Wix writes only into the drafts shadow collection and has no publish tool) — **mock-verified only, not live-verified**. See [docs/feasibility-wix-webflow.md](docs/feasibility-wix-webflow.md) for each platform's honest capability ceiling. A first **Shopify GraphQL Admin API adapter** also exists (Milestone 9): store identity validation, product/collection/page/menu discovery and inspection, approval-bound draft product/page create/update, and separately approved publishing — **mock-verified only, not live-verified** against a real store; price, inventory, checkout, theme, and delete operations are not implemented.
 
 ---
 
 ## Squarespace Integration (Current State)
 
-Core website-building features target Squarespace via the MCP server architecture. WordPress, Wix, and Webflow have first-version API adapters for connection lifecycle, content discovery/inspection, and draft-first item/page operations; editor layout editing on those platforms is not provided.
+Core website-building features target Squarespace via the MCP server architecture. WordPress, Wix, Webflow, and Shopify have first-version API adapters for connection lifecycle, content discovery/inspection, and draft-first item/page/product operations; editor layout editing on those platforms is not provided.
 
 ---
 
@@ -653,8 +653,8 @@ restarts. The service does not persist client briefs. QA reports distinguish
 completed tool execution from measured results; mobile overflow is only
 reported when the responsive inspector returned it, and screenshot/reference
 comparison, general link checks, pixel-level matching, and publication status
-remain unverified. Squarespace, WordPress, Wix, and Webflow adapters are registered;
-Shopify and HubSpot adapters are not implemented.
+remain unverified. Squarespace, WordPress, Wix, Webflow, and Shopify adapters are registered;
+the HubSpot adapter is not implemented.
 
 ### Provider and CMS extension contracts
 
@@ -676,7 +676,7 @@ permitted. Integration status:
 | --- | --- | --- |
 | Squarespace | Implemented for the actions listed above | `WorkflowAdapter` and `SquarespaceWorkflowAdapter` |
 | WordPress | Implemented (first version, mock-verified, not live-verified) | `WordPressConnectionAdapter` — wp-json REST + Application Password from environment config; draft-first, publish only under separate approval |
-| Shopify | Not implemented | Build a Shopify Admin API adapter with scoped access, shop identity validation, and mutation-specific confirmation |
+| Shopify | Implemented (first version, mock-verified, not live-verified) | `ShopifyConnectionAdapter` — GraphQL Admin API + Admin API access token from environment config; store identity validation, draft-first products/pages, publish only under separate approval; no price/inventory/checkout/theme/delete operations |
 | Wix | Implemented (first version, mock-verified, not live-verified) | `WixConnectionAdapter` — wixapis.com REST + API key from environment config; collections/items, draft-shadow writes only, no publish tool, no editor editing |
 | Webflow | Implemented (first version, mock-verified, not live-verified) | `WebflowConnectionAdapter` — Data API v2 + site token from environment config; pages/collections/items, draft-first, item publish only under separate approval |
 | HubSpot | Not implemented | Build a HubSpot CMS adapter after account identity, content APIs, and publication safeguards are verified |
@@ -688,7 +688,7 @@ approval, verification, recovery, limitations, and separate evidence. Only
 `IMPLEMENTED_AND_TESTED` operations with their required permissions, approval,
 and completed verification can be reported eligible; the registry itself never
 executes CMS actions. Squarespace entries reflect the repository audit, while
-WordPress, Wix, and Webflow `website.pages`/`website.content` reflect their mock-tested first-version adapters (all other capabilities on those platforms remain `UNKNOWN_NEEDS_INVESTIGATION`).
+WordPress, Wix, Webflow, and Shopify `website.pages`/`website.content` (plus Shopify `commerce.management`) reflect their mock-tested first-version adapters (all other capabilities on those platforms remain `UNKNOWN_NEEDS_INVESTIGATION`).
 
 The `inspect_settings_category` tool reports a structured, read-only result for
 each of the eleven Squarespace settings categories: Website, Domains & Email,
@@ -732,7 +732,7 @@ explicit structured requests into immutable change plans. Provider adapters
 only supply site inventory, read-only field inspection, category-to-capability
 mapping, and (when actually known) granted permission evidence. The planner
 does not depend on browser, workflow, approval-guard, or mutation services.
-Squarespace is the only configured settings planner provider; WordPress, Wix, and Webflow have no settings planner provider.
+Squarespace is the only configured settings planner provider; WordPress, Wix, Webflow, and Shopify have no settings planner provider.
 
 The `analyze_settings_change_request` tool currently recognizes requests of
 the form `Change my website timezone to Dhaka` and `enable`/`disable` requests
@@ -810,7 +810,7 @@ path exists, and Squarespace settings update operations remain
 provider map, and no functional settings mutation tool is registered. The
 only settings execution MCP tool, `get_settings_execution_status`, is
 read-only and reports the disabled state. Wix and Webflow also have no settings
-execution provider; WordPress/Wix/Webflow execution goes through their own adapter tools, not the settings execution service.
+execution provider; WordPress/Wix/Webflow/Shopify execution goes through their own adapter tools, not the settings execution service.
 
 The atomic contract is exercised separately with in-memory fixtures only;
 those tests do not establish live provider compatibility or authorize a real
@@ -871,7 +871,7 @@ ID, idempotency key, operation scope, and proposal fingerprint.
 
 Synthetic test success proves only that this in-memory model follows its
 contract. It does **not** establish or verify atomicity, idempotency, or write
-support for Squarespace, WordPress, Wix, or Webflow. The synthetic adapter is not
+support for Squarespace, WordPress, Wix, Webflow, or Shopify. The synthetic adapter is not
 registered in `src/index.ts` or exposed through an MCP tool. The production
 provider map remains empty, the real CMS write capabilities remain
 unimplemented, and the settings planner remains read-only. Save and Publish

@@ -97,7 +97,7 @@ export function registerConnectionTools(
   server.registerTool(
     "connect_connection",
     {
-      description: "Start connecting this connection. Squarespace: open the visible login browser and complete sign-in manually. WordPress/Wix/Webflow: use the configured API credentials from the server environment (no browser); missing configuration fails closed. Then call validate_connection. Discovery/inspection and editing tools are connection-bound to the selected connection; commerce API reads remain legacy-guarded.",
+      description: "Start connecting this connection. Squarespace: open the visible login browser and complete sign-in manually. WordPress/Wix/Webflow/Shopify: use the configured API credentials from the server environment (no browser); missing configuration fails closed. Then call validate_connection. Discovery/inspection and editing tools are connection-bound to the selected connection; commerce API reads remain legacy-guarded.",
       inputSchema: connectionIdSchema,
       outputSchema,
       annotations: mutationAnnotations,
@@ -116,7 +116,7 @@ export function registerConnectionTools(
   server.registerTool(
     "validate_connection",
     {
-      description: "Explicitly validate the connection's authenticated session. WordPress validation verifies the REST principal via /users/me; Wix/Webflow validation verifies the configured site identity via their APIs; Squarespace validation reports an authenticated browser session only and does not independently verify the account principal.",
+      description: "Explicitly validate the connection's authenticated session. WordPress validation verifies the REST principal via /users/me; Wix/Webflow/Shopify validation verifies the configured site/store identity via their APIs; Squarespace validation reports an authenticated browser session only and does not independently verify the account principal.",
       inputSchema: connectionIdSchema,
       outputSchema,
       annotations: mutationAnnotations,

@@ -28,6 +28,7 @@ import { SquarespaceConnectionRuntimeManager } from "../adapters/squarespace/squ
 import { WordPressConnectionAdapter } from "../adapters/wordpress/wordpress-connection.adapter.js";
 import { WixConnectionAdapter } from "../adapters/wix/wix-connection.adapter.js";
 import { WebflowConnectionAdapter } from "../adapters/webflow/webflow-connection.adapter.js";
+import { ShopifyConnectionAdapter } from "../adapters/shopify/shopify-connection.adapter.js";
 import { StreamableHttpGateway, type StreamableHttpGatewayOptions } from "../http/streamable-http-gateway.js";
 import { logError, logInfo } from "../utils/logger.js";
 
@@ -51,6 +52,7 @@ export interface ServiceOptions {
   wordpressConnectionAdapter?: WordPressConnectionAdapter | undefined;
   wixConnectionAdapter?: WixConnectionAdapter | undefined;
   webflowConnectionAdapter?: WebflowConnectionAdapter | undefined;
+  shopifyConnectionAdapter?: ShopifyConnectionAdapter | undefined;
 }
 
 export class ServiceLifecycleCoordinator {
@@ -63,6 +65,7 @@ export class ServiceLifecycleCoordinator {
   private wordpressConnectionAdapter: WordPressConnectionAdapter | undefined = undefined;
   private wixConnectionAdapter: WixConnectionAdapter | undefined = undefined;
   private webflowConnectionAdapter: WebflowConnectionAdapter | undefined = undefined;
+  private shopifyConnectionAdapter: ShopifyConnectionAdapter | undefined = undefined;
   private ownsConnectionRegistry = false;
   private status: ServiceStatus = "unstarted";
   private shutdownPromise: Promise<void> | undefined = undefined;
@@ -166,12 +169,18 @@ export class ServiceLifecycleCoordinator {
       this.webflowConnectionAdapter = this.options.webflowConnectionAdapter ??
         WebflowConnectionAdapter.fromEnvironment();
       this.connectionRegistry!.registerAdapter(this.webflowConnectionAdapter);
+      // Shopify adapter: environment credentials only, bound to one
+      // connection; missing config fails closed at connect time.
+      this.shopifyConnectionAdapter = this.options.shopifyConnectionAdapter ??
+        ShopifyConnectionAdapter.fromEnvironment();
+      this.connectionRegistry!.registerAdapter(this.shopifyConnectionAdapter);
       const sharedRuntime = this.runtime;
       const connectionRegistry = this.connectionRegistry;
       const connectionAdapter = this.squarespaceConnectionAdapter;
       const wordpressAdapter = this.wordpressConnectionAdapter;
       const wixAdapter = this.wixConnectionAdapter;
       const webflowAdapter = this.webflowConnectionAdapter;
+      const shopifyAdapter = this.shopifyConnectionAdapter;
 
       this.gateway = this.options.gatewayFactory
         ? this.options.gatewayFactory(gatewayOptions)
@@ -186,6 +195,7 @@ export class ServiceLifecycleCoordinator {
                 wordpressConnectionAdapter: wordpressAdapter,
                 wixConnectionAdapter: wixAdapter,
                 webflowConnectionAdapter: webflowAdapter,
+                shopifyConnectionAdapter: shopifyAdapter,
               });
             },
           });
@@ -205,6 +215,7 @@ export class ServiceLifecycleCoordinator {
             wordpressConnectionAdapter: wordpressAdapter,
             wixConnectionAdapter: wixAdapter,
             webflowConnectionAdapter: webflowAdapter,
+            shopifyConnectionAdapter: shopifyAdapter,
           });
         });
       }

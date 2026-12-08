@@ -14,7 +14,7 @@ import { CMS_IDS } from "./capability-types.js";
 import { squarespaceCapabilityBindings } from "./providers/squarespace.js";
 
 test("registry recognizes every supported CMS identifier and returns the universal catalog", () => {
-  assert.deepEqual(CMS_IDS, ["squarespace", "wordpress", "wix", "webflow"]);
+  assert.deepEqual(CMS_IDS, ["squarespace", "wordpress", "wix", "webflow", "shopify"]);
   for (const cms of CMS_IDS) {
     assert.equal(getCapabilitiesForCms(cms).length, 20);
   }
@@ -71,7 +71,7 @@ test("unimplemented, unverified, and unknown operations are never executable", (
   assert.equal(isOperationEligible("wix", "website.pages", "read").eligible, false);
 });
 
-test("WordPress/Wix/Webflow pages/content are implemented (mock-tested); the rest remains unknown", () => {
+test("WordPress/Wix/Webflow/Shopify pages/content are implemented (mock-tested); the rest remains unknown", () => {
   assert.equal(getCapability("wordpress", "website.pages")?.status, "PARTIALLY_IMPLEMENTED");
   assert.equal(getOperationStatus("wordpress", "website.pages", "read"), "IMPLEMENTED_AND_TESTED");
   assert.equal(getOperationStatus("wordpress", "website.pages", "delete"), "NOT_IMPLEMENTED");
@@ -84,6 +84,13 @@ test("WordPress/Wix/Webflow pages/content are implemented (mock-tested); the res
     assert.equal(getCapability(cms, "settings.website")?.status, "UNKNOWN_NEEDS_INVESTIGATION");
     assert.ok(listUnsupportedAndUnknown(cms).length > 0);
   }
+  assert.equal(getCapability("shopify", "commerce.management")?.status, "PARTIALLY_IMPLEMENTED");
+  assert.equal(getOperationStatus("shopify", "commerce.management", "read"), "IMPLEMENTED_AND_TESTED");
+  assert.equal(getOperationStatus("shopify", "commerce.management", "create"), "IMPLEMENTED_AND_TESTED");
+  assert.equal(getOperationStatus("shopify", "commerce.management", "delete"), "NOT_IMPLEMENTED");
+  assert.equal(getCapability("shopify", "website.pages")?.status, "PARTIALLY_IMPLEMENTED");
+  assert.equal(getOperationStatus("shopify", "website.pages", "delete"), "NOT_IMPLEMENTED");
+  assert.equal(getCapability("shopify", "settings.website")?.status, "UNKNOWN_NEEDS_INVESTIGATION");
 });
 
 test("unsupported capabilities are listed and cannot be executed", () => {
