@@ -205,3 +205,37 @@ limitation with Kausar's explicit acceptance.
 5. **Commerce reads are env-bound, not connection-bound:** only run B12
    when the env API key/site ID match the authorized test site.
 6. **No delete/restore tools:** cleanup and rollback are manual (Phase F).
+
+## 7. One-command driver (Windows)
+
+`scripts/live-test.mjs` runs the core Phase A–D flow **through the MCP
+service itself**, exactly as a real user/host would: it starts the built
+server over stdio, speaks MCP JSON-RPC, answers human-approval elicitation
+in the terminal, and writes `live-test-report.json` (no secrets) with
+executed/saved/published/verified reported separately. It never publishes
+and aborts if the confirmed site does not match `--site`.
+
+On Kausar's Windows PC, in PowerShell, from the repo folder:
+
+```powershell
+npm install
+npm run build
+npx playwright install chromium
+node scripts/live-test.mjs --site seahorse-burgundy-zkbt.squarespace.com --dry-run
+node scripts/live-test.mjs --site seahorse-burgundy-zkbt.squarespace.com
+```
+
+Or via npm: `npm run live-test -- --site <domain> [--dry-run]`.
+
+Flow: list/create/reuse Squarespace connection → connect (visible browser,
+manual login, press Enter) → validate (retry loop) → select →
+`list_websites` with exact `--site` guard + manual confirmation →
+`list_pages` → inspect Home sections → (dry-run stops here) →
+`create_page_snapshot` → `generate_edit_plan` if available →
+`add_text_section` with the fixed live-test heading/paragraph (terminal
+approval prompt) → verify by re-inspection. Exit code: 0 pass, 3 partial
+(including dry-run), 1 fail/abort, 2 usage error.
+
+Prerequisites: Node.js 20+, a disposable test site (§1), and the
+Playwright Chromium download succeeding on that machine. The driver does
+not replace Phases E–F or manual evidence review.
