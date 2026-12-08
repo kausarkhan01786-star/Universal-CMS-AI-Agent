@@ -43,6 +43,10 @@ import { SquarespaceConnectionAdapter } from "../adapters/squarespace/squarespac
 import { registerConnectionTools } from "../tools/connection-tools.js";
 import { WordPressConnectionAdapter } from "../adapters/wordpress/wordpress-connection.adapter.js";
 import { registerWordPressTools } from "../tools/wordpress-tools.js";
+import { WixConnectionAdapter } from "../adapters/wix/wix-connection.adapter.js";
+import { registerWixTools } from "../tools/wix-tools.js";
+import { WebflowConnectionAdapter } from "../adapters/webflow/webflow-connection.adapter.js";
+import { registerWebflowTools } from "../tools/webflow-tools.js";
 import {
   ConnectionRegistry,
   ConnectionSelection,
@@ -60,6 +64,8 @@ export interface McpClientSessionOptions {
   connectionRegistry?: ConnectionRegistry | undefined;
   squarespaceConnectionAdapter?: SquarespaceConnectionAdapter | undefined;
   wordpressConnectionAdapter?: WordPressConnectionAdapter | undefined;
+  wixConnectionAdapter?: WixConnectionAdapter | undefined;
+  webflowConnectionAdapter?: WebflowConnectionAdapter | undefined;
   serverName?: string | undefined;
   serverVersion?: string | undefined;
 }
@@ -414,7 +420,7 @@ export class McpClientSession {
           }
         : undefined,
     );
-    if (options.squarespaceConnectionAdapter || options.wordpressConnectionAdapter) {
+    if (options.squarespaceConnectionAdapter || options.wordpressConnectionAdapter || options.wixConnectionAdapter || options.webflowConnectionAdapter) {
       registerConnectionTools(
         this.server,
         this.connectionRegistry,
@@ -428,6 +434,24 @@ export class McpClientSession {
         this.connectionRegistry,
         this.connectionSelection,
         options.wordpressConnectionAdapter,
+        this.mutationApproval,
+      );
+    }
+    if (options.wixConnectionAdapter) {
+      registerWixTools(
+        this.server,
+        this.connectionRegistry,
+        this.connectionSelection,
+        options.wixConnectionAdapter,
+        this.mutationApproval,
+      );
+    }
+    if (options.webflowConnectionAdapter) {
+      registerWebflowTools(
+        this.server,
+        this.connectionRegistry,
+        this.connectionSelection,
+        options.webflowConnectionAdapter,
         this.mutationApproval,
       );
     }
@@ -460,6 +484,8 @@ export function createMcpClientSession(
     connectionRegistry?: ConnectionRegistry | undefined;
     squarespaceConnectionAdapter?: SquarespaceConnectionAdapter | undefined;
     wordpressConnectionAdapter?: WordPressConnectionAdapter | undefined;
+    wixConnectionAdapter?: WixConnectionAdapter | undefined;
+    webflowConnectionAdapter?: WebflowConnectionAdapter | undefined;
   } = {},
 ): McpClientSession {
   void transport; // transport is bound by the caller via session.server.connect(transport)
@@ -469,6 +495,8 @@ export function createMcpClientSession(
     connectionRegistry: options.connectionRegistry,
     squarespaceConnectionAdapter: options.squarespaceConnectionAdapter,
     wordpressConnectionAdapter: options.wordpressConnectionAdapter,
+    wixConnectionAdapter: options.wixConnectionAdapter,
+    webflowConnectionAdapter: options.webflowConnectionAdapter,
     serverName: options.serverName,
     serverVersion: options.serverVersion,
   });

@@ -14,7 +14,7 @@ import { CMS_IDS } from "./capability-types.js";
 import { squarespaceCapabilityBindings } from "./providers/squarespace.js";
 
 test("registry recognizes every supported CMS identifier and returns the universal catalog", () => {
-  assert.deepEqual(CMS_IDS, ["squarespace", "wordpress", "wix"]);
+  assert.deepEqual(CMS_IDS, ["squarespace", "wordpress", "wix", "webflow"]);
   for (const cms of CMS_IDS) {
     assert.equal(getCapabilitiesForCms(cms).length, 20);
   }
@@ -71,20 +71,18 @@ test("unimplemented, unverified, and unknown operations are never executable", (
   assert.equal(isOperationEligible("wix", "website.pages", "read").eligible, false);
 });
 
-test("WordPress pages/content are implemented (mock-tested); Wix remains unknown", () => {
+test("WordPress/Wix/Webflow pages/content are implemented (mock-tested); the rest remains unknown", () => {
   assert.equal(getCapability("wordpress", "website.pages")?.status, "PARTIALLY_IMPLEMENTED");
   assert.equal(getOperationStatus("wordpress", "website.pages", "read"), "IMPLEMENTED_AND_TESTED");
   assert.equal(getOperationStatus("wordpress", "website.pages", "delete"), "NOT_IMPLEMENTED");
   assert.equal(getCapability("wordpress", "settings.website")?.status, "UNKNOWN_NEEDS_INVESTIGATION");
-  for (const cms of ["wix"] as const) {
-    for (const capability of getCapabilitiesForCms(cms)) {
-      assert.equal(capability.status, "UNKNOWN_NEEDS_INVESTIGATION");
-      for (const operation of Object.values(capability.operations)) {
-        assert.equal(operation?.status, "UNKNOWN_NEEDS_INVESTIGATION");
-        assert.deepEqual(operation?.toolNames, []);
-      }
-    }
-    assert.equal(listUnsupportedAndUnknown(cms).length, 20);
+  for (const cms of ["wix", "webflow"] as const) {
+    assert.equal(getCapability(cms, "website.pages")?.status, "PARTIALLY_IMPLEMENTED");
+    assert.equal(getOperationStatus(cms, "website.pages", "read"), "IMPLEMENTED_AND_TESTED");
+    assert.equal(getOperationStatus(cms, "website.content", "create"), "IMPLEMENTED_AND_TESTED");
+    assert.equal(getOperationStatus(cms, "website.content", "delete"), "NOT_IMPLEMENTED");
+    assert.equal(getCapability(cms, "settings.website")?.status, "UNKNOWN_NEEDS_INVESTIGATION");
+    assert.ok(listUnsupportedAndUnknown(cms).length > 0);
   }
 });
 

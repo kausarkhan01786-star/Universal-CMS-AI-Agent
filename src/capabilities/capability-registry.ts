@@ -15,6 +15,8 @@ import {
 } from "./capability-types.js";
 import { squarespaceCapabilityBindings } from "./providers/squarespace.js";
 import { wordpressCapabilityBindings } from "./providers/wordpress.js";
+import { wixCapabilityBindings } from "./providers/wix.js";
+import { webflowCapabilityBindings } from "./providers/webflow.js";
 
 const capabilityDefinitions: readonly CapabilityDefinition[] = deepFreeze([
   {
@@ -398,15 +400,14 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-const allUnknownBindings: CmsCapabilityBinding[] = CMS_IDS
-  .filter((cms) => cms === "wix")
-  .flatMap((cms) => capabilityDefinitions.map((definition) =>
-    unknownBinding(cms, definition)));
-
+// Capabilities without an explicit provider binding merge as
+// UNKNOWN_NEEDS_INVESTIGATION (see mergeBinding), so no placeholder
+// bindings are registered for unimplemented CMS/capability pairs.
 export const capabilityRegistry = new CapabilityRegistry([
   ...squarespaceCapabilityBindings,
   ...wordpressCapabilityBindings,
-  ...allUnknownBindings,
+  ...wixCapabilityBindings,
+  ...webflowCapabilityBindings,
 ]);
 
 export const getCapabilitiesForCms = (cms: CmsId) =>

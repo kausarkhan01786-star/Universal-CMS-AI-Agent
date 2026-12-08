@@ -1,6 +1,6 @@
 # Capability Matrix
 
-Generated from the actual code, updated in Milestone 7 (WordPress adapter): the capability
+Generated from the actual code, updated in Milestone 8 (Wix/Webflow adapters): the capability
 registry (`src/capabilities/capability-registry.ts`,
 `src/capabilities/providers/squarespace.ts`) and the MCP tool registrations in
 `src/tools/`. Where this document, the README, or the blueprint disagree, the
@@ -180,8 +180,9 @@ result shape.
 | CMS | Support | Notes |
 |---|---|---|
 | WordPress | Conditional (mock-verified, **not live-verified**) | REST API (wp-json) adapter with Application Password auth from `WORDPRESS_SITE_URL` / `WORDPRESS_USERNAME` / `WORDPRESS_APPLICATION_PASSWORD` environment config, bound to a single connection (a second WordPress connection fails closed). Tools: `wordpress_site_identity`, `wordpress_list_pages`, `wordpress_list_posts`, `wordpress_list_media`, `wordpress_inspect_page`, `wordpress_inspect_post` (read-only, connection-bound); `wordpress_create_draft_page`, `wordpress_create_draft_post`, `wordpress_update_draft` (draft-only, connection-bound approval, re-read verified, never publish); `wordpress_publish_content` (separate `content.publish` approval only). `website.pages`/`website.content` are `PARTIALLY_IMPLEMENTED`; delete is `NOT_IMPLEMENTED`; all other capabilities remain `UNKNOWN_NEEDS_INVESTIGATION`. Verified against a local mock WordPress REST server + conformance suite only — no real WordPress site has been tested. |
-| Wix | Unsupported | Registry placeholder only (`UNKNOWN_NEEDS_INVESTIGATION`), no adapter, no tools. `create_connection` with `cms: "wix"` fails closed with `CONNECTION_ADAPTER_UNAVAILABLE`. |
-| Webflow, Shopify, others | Unsupported | Not in `CMS_IDS`, no adapter, no tools. Commerce support above is Squarespace Commerce API reads only, not a Shopify adapter. |
+| Wix | Conditional (mock-verified, **not live-verified**) | REST adapter (wixapis.com) with API-key auth from `WIX_API_KEY` / `WIX_SITE_ID` / optional `WIX_ACCOUNT_ID` environment config, bound to a single connection. Tools: `wix_site_identity`, `wix_list_collections`, `wix_inspect_collection`, `wix_list_items`, `wix_inspect_item` (read-only, connection-bound); `wix_create_draft_item`, `wix_update_draft_item` (write only into the `<collectionId>__drafts` shadow collection, connection-bound approval, re-read verified, never publish; requires the collection's draft-items plugin). No publish tool, no editor/page/layout editing (no such API). `website.pages`/`website.content` are `PARTIALLY_IMPLEMENTED`; delete is `NOT_IMPLEMENTED`; all other capabilities remain `UNKNOWN_NEEDS_INVESTIGATION`. See [feasibility-wix-webflow.md](feasibility-wix-webflow.md). |
+| Webflow | Conditional (mock-verified, **not live-verified**) | Data API v2 adapter with site-token auth from `WEBFLOW_API_TOKEN` / optional `WEBFLOW_SITE_ID` environment config, bound to a single connection; configured site must match the token's site list or fail closed. Tools: `webflow_site_identity`, `webflow_list_pages`, `webflow_inspect_page`, `webflow_list_collections`, `webflow_inspect_collection`, `webflow_list_items`, `webflow_inspect_item` (read-only, connection-bound); `webflow_create_draft_item`, `webflow_update_draft_item` (draft-only, approval, re-read verified); `webflow_publish_item` (separate `content.publish` approval only). No static-page layout editing (not in Data API), no site-wide publish. `website.pages`/`website.content` are `PARTIALLY_IMPLEMENTED`; delete is `NOT_IMPLEMENTED`; all other capabilities remain `UNKNOWN_NEEDS_INVESTIGATION`. See [feasibility-wix-webflow.md](feasibility-wix-webflow.md). |
+| Shopify, others | Unsupported | Not in `CMS_IDS`, no adapter, no tools. Commerce support above is Squarespace Commerce API reads only, not a Shopify adapter. |
 
 ## Explicitly unsupported (fail closed, never faked)
 

@@ -26,6 +26,8 @@ import {
 } from "../adapters/squarespace/legacy-profile-binding-store.js";
 import { SquarespaceConnectionRuntimeManager } from "../adapters/squarespace/squarespace-connection-runtime-manager.js";
 import { WordPressConnectionAdapter } from "../adapters/wordpress/wordpress-connection.adapter.js";
+import { WixConnectionAdapter } from "../adapters/wix/wix-connection.adapter.js";
+import { WebflowConnectionAdapter } from "../adapters/webflow/webflow-connection.adapter.js";
 import { StreamableHttpGateway, type StreamableHttpGatewayOptions } from "../http/streamable-http-gateway.js";
 import { logError, logInfo } from "../utils/logger.js";
 
@@ -47,6 +49,8 @@ export interface ServiceOptions {
   squarespaceBindingStore?: LegacyProfileBindingStore | undefined;
   squarespaceProfileRoot?: string | undefined;
   wordpressConnectionAdapter?: WordPressConnectionAdapter | undefined;
+  wixConnectionAdapter?: WixConnectionAdapter | undefined;
+  webflowConnectionAdapter?: WebflowConnectionAdapter | undefined;
 }
 
 export class ServiceLifecycleCoordinator {
@@ -57,6 +61,8 @@ export class ServiceLifecycleCoordinator {
   private connectionRuntimeManager: SquarespaceConnectionRuntimeManager | undefined = undefined;
   private squarespaceConnectionAdapter: SquarespaceConnectionAdapter | undefined = undefined;
   private wordpressConnectionAdapter: WordPressConnectionAdapter | undefined = undefined;
+  private wixConnectionAdapter: WixConnectionAdapter | undefined = undefined;
+  private webflowConnectionAdapter: WebflowConnectionAdapter | undefined = undefined;
   private ownsConnectionRegistry = false;
   private status: ServiceStatus = "unstarted";
   private shutdownPromise: Promise<void> | undefined = undefined;
@@ -152,10 +158,20 @@ export class ServiceLifecycleCoordinator {
       this.wordpressConnectionAdapter = this.options.wordpressConnectionAdapter ??
         WordPressConnectionAdapter.fromEnvironment();
       this.connectionRegistry!.registerAdapter(this.wordpressConnectionAdapter);
+      // Wix/Webflow adapters: environment credentials only, each bound
+      // to one connection; missing config fails closed at connect time.
+      this.wixConnectionAdapter = this.options.wixConnectionAdapter ??
+        WixConnectionAdapter.fromEnvironment();
+      this.connectionRegistry!.registerAdapter(this.wixConnectionAdapter);
+      this.webflowConnectionAdapter = this.options.webflowConnectionAdapter ??
+        WebflowConnectionAdapter.fromEnvironment();
+      this.connectionRegistry!.registerAdapter(this.webflowConnectionAdapter);
       const sharedRuntime = this.runtime;
       const connectionRegistry = this.connectionRegistry;
       const connectionAdapter = this.squarespaceConnectionAdapter;
       const wordpressAdapter = this.wordpressConnectionAdapter;
+      const wixAdapter = this.wixConnectionAdapter;
+      const webflowAdapter = this.webflowConnectionAdapter;
 
       this.gateway = this.options.gatewayFactory
         ? this.options.gatewayFactory(gatewayOptions)
@@ -168,6 +184,8 @@ export class ServiceLifecycleCoordinator {
                 connectionRegistry,
                 squarespaceConnectionAdapter: connectionAdapter,
                 wordpressConnectionAdapter: wordpressAdapter,
+                wixConnectionAdapter: wixAdapter,
+                webflowConnectionAdapter: webflowAdapter,
               });
             },
           });
@@ -185,6 +203,8 @@ export class ServiceLifecycleCoordinator {
             connectionRegistry,
             squarespaceConnectionAdapter: connectionAdapter,
             wordpressConnectionAdapter: wordpressAdapter,
+            wixConnectionAdapter: wixAdapter,
+            webflowConnectionAdapter: webflowAdapter,
           });
         });
       }

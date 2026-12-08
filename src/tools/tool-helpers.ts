@@ -3,6 +3,8 @@ import { SquarespaceBrowserError } from "../browser/browser-errors.js";
 import type { BrowserOperationLock } from "../browser/browser-operation-lock.js";
 import { ConnectionRegistryError } from "../connections/connection-types.js";
 import { WordPressClientError } from "../adapters/wordpress/wordpress-client.js";
+import { WixClientError } from "../adapters/wix/wix-client.js";
+import { WebflowClientError } from "../adapters/webflow/webflow-client.js";
 import { MutationApprovalError } from "../approval/mutation-approval.js";
 import { logError } from "../utils/logger.js";
 
@@ -38,6 +40,10 @@ export async function runTool(
       : error instanceof ConnectionRegistryError
         ? { code: error.code, message: error.message }
       : error instanceof WordPressClientError
+        ? { code: error.code, message: error.message }
+      : error instanceof WixClientError
+        ? { code: error.code, message: error.message }
+      : error instanceof WebflowClientError
         ? { code: error.code, message: error.message }
       : error instanceof MutationApprovalError
         ? { code: `APPROVAL_${error.reason.toUpperCase()}`, message: error.message }

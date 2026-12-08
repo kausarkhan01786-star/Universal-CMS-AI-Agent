@@ -21,6 +21,8 @@ import {
 } from "./adapters/squarespace/legacy-profile-binding-store.js";
 import { SquarespaceConnectionRuntimeManager } from "./adapters/squarespace/squarespace-connection-runtime-manager.js";
 import { WordPressConnectionAdapter } from "./adapters/wordpress/wordpress-connection.adapter.js";
+import { WixConnectionAdapter } from "./adapters/wix/wix-connection.adapter.js";
+import { WebflowConnectionAdapter } from "./adapters/webflow/webflow-connection.adapter.js";
 
 export interface StdioFactories {
   createRuntime(): SharedBrowserRuntime;
@@ -32,6 +34,8 @@ export interface StdioFactories {
     squarespaceConnectionAdapter?: SquarespaceConnectionAdapter,
     operationLock?: BrowserOperationLock,
     wordpressConnectionAdapter?: WordPressConnectionAdapter,
+    wixConnectionAdapter?: WixConnectionAdapter,
+    webflowConnectionAdapter?: WebflowConnectionAdapter,
   ): McpClientSession;
 }
 
@@ -42,6 +46,8 @@ export interface StartStdioOptions {
   squarespaceBindingStore?: LegacyProfileBindingStore;
   squarespaceProfileRoot?: string;
   wordpressConnectionAdapter?: WordPressConnectionAdapter;
+  wixConnectionAdapter?: WixConnectionAdapter;
+  webflowConnectionAdapter?: WebflowConnectionAdapter;
   installSignalHandlers?: boolean;
   loadEnvFile?: boolean;
 }
@@ -49,7 +55,7 @@ export interface StartStdioOptions {
 const defaultFactories: StdioFactories = {
   createRuntime: () => new SharedBrowserRuntime(),
   createTransport: () => new StdioServerTransport(),
-  createSession: (runtime, transport, connectionRegistry, squarespaceConnectionAdapter, operationLock, wordpressConnectionAdapter) =>
+  createSession: (runtime, transport, connectionRegistry, squarespaceConnectionAdapter, operationLock, wordpressConnectionAdapter, wixConnectionAdapter, webflowConnectionAdapter) =>
     createMcpClientSession(
       runtime,
       transport,
@@ -58,6 +64,8 @@ const defaultFactories: StdioFactories = {
         squarespaceConnectionAdapter,
         operationLock,
         wordpressConnectionAdapter,
+        wixConnectionAdapter,
+        webflowConnectionAdapter,
       },
     ),
 };
@@ -125,6 +133,14 @@ export async function startStdioServer(options: StartStdioOptions = {}): Promise
     const wordpressConnectionAdapter = options.wordpressConnectionAdapter ??
       WordPressConnectionAdapter.fromEnvironment();
     connectionRegistry.registerAdapter(wordpressConnectionAdapter);
+    // Wix/Webflow adapters: environment credentials only, each bound to
+    // a single connection; missing config fails closed at connect time.
+    const wixConnectionAdapter = options.wixConnectionAdapter ??
+      WixConnectionAdapter.fromEnvironment();
+    connectionRegistry.registerAdapter(wixConnectionAdapter);
+    const webflowConnectionAdapter = options.webflowConnectionAdapter ??
+      WebflowConnectionAdapter.fromEnvironment();
+    connectionRegistry.registerAdapter(webflowConnectionAdapter);
     transport = factories.createTransport();
     session = factories.createSession(
       runtime,
@@ -133,6 +149,8 @@ export async function startStdioServer(options: StartStdioOptions = {}): Promise
       squarespaceConnectionAdapter,
       operationLock,
       wordpressConnectionAdapter,
+      wixConnectionAdapter,
+      webflowConnectionAdapter,
     );
     await session.server.connect(transport);
   } catch (startupError) {
