@@ -14,6 +14,7 @@ import {
   type RegisteredWorkflowOperation,
 } from "./capability-types.js";
 import { squarespaceCapabilityBindings } from "./providers/squarespace.js";
+import { wordpressCapabilityBindings } from "./providers/wordpress.js";
 
 const capabilityDefinitions: readonly CapabilityDefinition[] = deepFreeze([
   {
@@ -398,12 +399,13 @@ function deepFreeze<T>(value: T): T {
 }
 
 const allUnknownBindings: CmsCapabilityBinding[] = CMS_IDS
-  .filter((cms) => cms !== "squarespace")
+  .filter((cms) => cms === "wix")
   .flatMap((cms) => capabilityDefinitions.map((definition) =>
     unknownBinding(cms, definition)));
 
 export const capabilityRegistry = new CapabilityRegistry([
   ...squarespaceCapabilityBindings,
+  ...wordpressCapabilityBindings,
   ...allUnknownBindings,
 ]);
 

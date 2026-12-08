@@ -71,8 +71,12 @@ test("unimplemented, unverified, and unknown operations are never executable", (
   assert.equal(isOperationEligible("wix", "website.pages", "read").eligible, false);
 });
 
-test("WordPress and Wix remain unknown until their capabilities are audited", () => {
-  for (const cms of ["wordpress", "wix"] as const) {
+test("WordPress pages/content are implemented (mock-tested); Wix remains unknown", () => {
+  assert.equal(getCapability("wordpress", "website.pages")?.status, "PARTIALLY_IMPLEMENTED");
+  assert.equal(getOperationStatus("wordpress", "website.pages", "read"), "IMPLEMENTED_AND_TESTED");
+  assert.equal(getOperationStatus("wordpress", "website.pages", "delete"), "NOT_IMPLEMENTED");
+  assert.equal(getCapability("wordpress", "settings.website")?.status, "UNKNOWN_NEEDS_INVESTIGATION");
+  for (const cms of ["wix"] as const) {
     for (const capability of getCapabilitiesForCms(cms)) {
       assert.equal(capability.status, "UNKNOWN_NEEDS_INVESTIGATION");
       for (const operation of Object.values(capability.operations)) {

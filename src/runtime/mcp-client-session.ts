@@ -41,6 +41,8 @@ import { WebsiteWorkflowService } from "../workflow/website-workflow.service.js"
 import { WebsiteReconnaissanceService } from "../reconnaissance/website-reconnaissance.service.js";
 import { SquarespaceConnectionAdapter } from "../adapters/squarespace/squarespace-connection.adapter.js";
 import { registerConnectionTools } from "../tools/connection-tools.js";
+import { WordPressConnectionAdapter } from "../adapters/wordpress/wordpress-connection.adapter.js";
+import { registerWordPressTools } from "../tools/wordpress-tools.js";
 import {
   ConnectionRegistry,
   ConnectionSelection,
@@ -57,6 +59,7 @@ export interface McpClientSessionOptions {
   operationLock: BrowserOperationLock;
   connectionRegistry?: ConnectionRegistry | undefined;
   squarespaceConnectionAdapter?: SquarespaceConnectionAdapter | undefined;
+  wordpressConnectionAdapter?: WordPressConnectionAdapter | undefined;
   serverName?: string | undefined;
   serverVersion?: string | undefined;
 }
@@ -411,12 +414,21 @@ export class McpClientSession {
           }
         : undefined,
     );
-    if (options.squarespaceConnectionAdapter) {
+    if (options.squarespaceConnectionAdapter || options.wordpressConnectionAdapter) {
       registerConnectionTools(
         this.server,
         this.connectionRegistry,
         this.connectionSelection,
         options.squarespaceConnectionAdapter,
+      );
+    }
+    if (options.wordpressConnectionAdapter) {
+      registerWordPressTools(
+        this.server,
+        this.connectionRegistry,
+        this.connectionSelection,
+        options.wordpressConnectionAdapter,
+        this.mutationApproval,
       );
     }
   }
@@ -447,6 +459,7 @@ export function createMcpClientSession(
     operationLock?: BrowserOperationLock | undefined;
     connectionRegistry?: ConnectionRegistry | undefined;
     squarespaceConnectionAdapter?: SquarespaceConnectionAdapter | undefined;
+    wordpressConnectionAdapter?: WordPressConnectionAdapter | undefined;
   } = {},
 ): McpClientSession {
   void transport; // transport is bound by the caller via session.server.connect(transport)
@@ -455,6 +468,7 @@ export function createMcpClientSession(
     operationLock: options.operationLock ?? new BrowserOperationLock(),
     connectionRegistry: options.connectionRegistry,
     squarespaceConnectionAdapter: options.squarespaceConnectionAdapter,
+    wordpressConnectionAdapter: options.wordpressConnectionAdapter,
     serverName: options.serverName,
     serverVersion: options.serverVersion,
   });

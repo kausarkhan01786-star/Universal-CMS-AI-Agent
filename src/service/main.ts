@@ -25,6 +25,7 @@ import {
   type LegacyProfileBindingStore,
 } from "../adapters/squarespace/legacy-profile-binding-store.js";
 import { SquarespaceConnectionRuntimeManager } from "../adapters/squarespace/squarespace-connection-runtime-manager.js";
+import { WordPressConnectionAdapter } from "../adapters/wordpress/wordpress-connection.adapter.js";
 import { StreamableHttpGateway, type StreamableHttpGatewayOptions } from "../http/streamable-http-gateway.js";
 import { logError, logInfo } from "../utils/logger.js";
 
@@ -45,6 +46,7 @@ export interface ServiceOptions {
   connectionMetadataStore?: ConnectionMetadataStore | undefined;
   squarespaceBindingStore?: LegacyProfileBindingStore | undefined;
   squarespaceProfileRoot?: string | undefined;
+  wordpressConnectionAdapter?: WordPressConnectionAdapter | undefined;
 }
 
 export class ServiceLifecycleCoordinator {
@@ -54,6 +56,7 @@ export class ServiceLifecycleCoordinator {
   private connectionRegistry: ConnectionRegistry | undefined = undefined;
   private connectionRuntimeManager: SquarespaceConnectionRuntimeManager | undefined = undefined;
   private squarespaceConnectionAdapter: SquarespaceConnectionAdapter | undefined = undefined;
+  private wordpressConnectionAdapter: WordPressConnectionAdapter | undefined = undefined;
   private ownsConnectionRegistry = false;
   private status: ServiceStatus = "unstarted";
   private shutdownPromise: Promise<void> | undefined = undefined;
@@ -144,9 +147,15 @@ export class ServiceLifecycleCoordinator {
         this.connectionRegistry!.registerAdapter(this.squarespaceConnectionAdapter);
         await this.squarespaceConnectionAdapter.adoptLegacyConnection(this.connectionRegistry!);
       }
+      // WordPress adapter: environment credentials only, bound to one
+      // connection; missing config fails closed at connect/validate.
+      this.wordpressConnectionAdapter = this.options.wordpressConnectionAdapter ??
+        WordPressConnectionAdapter.fromEnvironment();
+      this.connectionRegistry!.registerAdapter(this.wordpressConnectionAdapter);
       const sharedRuntime = this.runtime;
       const connectionRegistry = this.connectionRegistry;
       const connectionAdapter = this.squarespaceConnectionAdapter;
+      const wordpressAdapter = this.wordpressConnectionAdapter;
 
       this.gateway = this.options.gatewayFactory
         ? this.options.gatewayFactory(gatewayOptions)
@@ -158,6 +167,7 @@ export class ServiceLifecycleCoordinator {
                 operationLock,
                 connectionRegistry,
                 squarespaceConnectionAdapter: connectionAdapter,
+                wordpressConnectionAdapter: wordpressAdapter,
               });
             },
           });
@@ -174,6 +184,7 @@ export class ServiceLifecycleCoordinator {
             operationLock,
             connectionRegistry,
             squarespaceConnectionAdapter: connectionAdapter,
+            wordpressConnectionAdapter: wordpressAdapter,
           });
         });
       }

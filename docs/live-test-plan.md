@@ -74,7 +74,7 @@ are recorded separately (blueprint §16).
 | # | Case | Steps | Expected evidence |
 |---|---|---|---|
 | A1 | Create connection | `create_connection` with `cms: "squarespace"` | New connection ID, status `created` |
-| A2 | Unsupported CMS fails closed | `create_connection` with `cms: "wordpress"` | `CONNECTION_ADAPTER_UNAVAILABLE`, no record created (`list_connections` unchanged) |
+| A2 | Unsupported CMS fails closed | `create_connection` with `cms: "wix"` | `CONNECTION_ADAPTER_UNAVAILABLE`, no record created (`list_connections` unchanged) |
 | A3 | Connect + manual login | `connect_connection`, Kausar signs in manually in the visible browser | Status `connecting`; login completed by human only |
 | A4 | Validate | `validate_connection` | Status `connected`, `sessionAuthenticated: true`, `principalVerification: "unavailable"` (expected limitation, not a failure) |
 | A5 | Select | `select_connection`, then `list_connections` | Selected flag on this connection for this session only |

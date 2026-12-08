@@ -20,6 +20,7 @@ import {
   type LegacyProfileBindingStore,
 } from "./adapters/squarespace/legacy-profile-binding-store.js";
 import { SquarespaceConnectionRuntimeManager } from "./adapters/squarespace/squarespace-connection-runtime-manager.js";
+import { WordPressConnectionAdapter } from "./adapters/wordpress/wordpress-connection.adapter.js";
 
 export interface StdioFactories {
   createRuntime(): SharedBrowserRuntime;
@@ -30,6 +31,7 @@ export interface StdioFactories {
     connectionRegistry?: ConnectionRegistry,
     squarespaceConnectionAdapter?: SquarespaceConnectionAdapter,
     operationLock?: BrowserOperationLock,
+    wordpressConnectionAdapter?: WordPressConnectionAdapter,
   ): McpClientSession;
 }
 
@@ -39,6 +41,7 @@ export interface StartStdioOptions {
   connectionMetadataStore?: ConnectionMetadataStore;
   squarespaceBindingStore?: LegacyProfileBindingStore;
   squarespaceProfileRoot?: string;
+  wordpressConnectionAdapter?: WordPressConnectionAdapter;
   installSignalHandlers?: boolean;
   loadEnvFile?: boolean;
 }
@@ -46,7 +49,7 @@ export interface StartStdioOptions {
 const defaultFactories: StdioFactories = {
   createRuntime: () => new SharedBrowserRuntime(),
   createTransport: () => new StdioServerTransport(),
-  createSession: (runtime, transport, connectionRegistry, squarespaceConnectionAdapter, operationLock) =>
+  createSession: (runtime, transport, connectionRegistry, squarespaceConnectionAdapter, operationLock, wordpressConnectionAdapter) =>
     createMcpClientSession(
       runtime,
       transport,
@@ -54,6 +57,7 @@ const defaultFactories: StdioFactories = {
         connectionRegistry,
         squarespaceConnectionAdapter,
         operationLock,
+        wordpressConnectionAdapter,
       },
     ),
 };
@@ -115,6 +119,12 @@ export async function startStdioServer(options: StartStdioOptions = {}): Promise
       connectionRegistry.registerAdapter(squarespaceConnectionAdapter);
       await squarespaceConnectionAdapter.adoptLegacyConnection(connectionRegistry);
     }
+    // WordPress adapter: credentials come from the environment only and
+    // bind to a single connection; missing config fails closed at
+    // connect/validate time, never silently.
+    const wordpressConnectionAdapter = options.wordpressConnectionAdapter ??
+      WordPressConnectionAdapter.fromEnvironment();
+    connectionRegistry.registerAdapter(wordpressConnectionAdapter);
     transport = factories.createTransport();
     session = factories.createSession(
       runtime,
@@ -122,6 +132,7 @@ export async function startStdioServer(options: StartStdioOptions = {}): Promise
       connectionRegistry,
       squarespaceConnectionAdapter,
       operationLock,
+      wordpressConnectionAdapter,
     );
     await session.server.connect(transport);
   } catch (startupError) {

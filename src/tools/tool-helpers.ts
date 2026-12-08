@@ -2,6 +2,8 @@ import { z } from "zod";
 import { SquarespaceBrowserError } from "../browser/browser-errors.js";
 import type { BrowserOperationLock } from "../browser/browser-operation-lock.js";
 import { ConnectionRegistryError } from "../connections/connection-types.js";
+import { WordPressClientError } from "../adapters/wordpress/wordpress-client.js";
+import { MutationApprovalError } from "../approval/mutation-approval.js";
 import { logError } from "../utils/logger.js";
 
 export const outputSchema = z.object({ result: z.unknown() });
@@ -35,6 +37,10 @@ export async function runTool(
       ? { code: error.code, message: error.message }
       : error instanceof ConnectionRegistryError
         ? { code: error.code, message: error.message }
+      : error instanceof WordPressClientError
+        ? { code: error.code, message: error.message }
+      : error instanceof MutationApprovalError
+        ? { code: `APPROVAL_${error.reason.toUpperCase()}`, message: error.message }
       : {
           code: "UNEXPECTED_ERROR",
           message: "The operation failed unexpectedly. Check server diagnostics without exposing credentials.",

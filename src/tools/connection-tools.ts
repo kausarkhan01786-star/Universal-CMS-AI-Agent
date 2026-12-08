@@ -35,7 +35,7 @@ export function registerConnectionTools(
   server: McpServer,
   registry: ConnectionRegistry,
   selection: ConnectionSelection,
-  adapter: SquarespaceConnectionAdapter,
+  adapter?: SquarespaceConnectionAdapter,
 ): void {
   server.registerTool(
     "list_connections",
@@ -53,7 +53,7 @@ export function registerConnectionTools(
         createdAt: connection.createdAt,
         updatedAt: connection.updatedAt,
         lastValidatedAt: connection.lastValidatedAt,
-        legacyProfile: connection.id === adapter.legacyId,
+        legacyProfile: adapter !== undefined && connection.id === adapter.legacyId,
         selected: connection.id === selection.selectedId,
       })),
     })),
@@ -97,7 +97,7 @@ export function registerConnectionTools(
   server.registerTool(
     "connect_connection",
     {
-      description: "Open the visible login browser for this connection. Complete sign-in manually, then call validate_connection. Discovery/inspection and editing tools are connection-bound to the selected connection; commerce API reads remain legacy-guarded.",
+      description: "Start connecting this connection. Squarespace: open the visible login browser and complete sign-in manually. WordPress: uses the configured Application Password from the server environment (no browser). Then call validate_connection. Discovery/inspection and editing tools are connection-bound to the selected connection; commerce API reads remain legacy-guarded.",
       inputSchema: connectionIdSchema,
       outputSchema,
       annotations: mutationAnnotations,
@@ -108,7 +108,7 @@ export function registerConnectionTools(
         connectionId: connection.id,
         cms: connection.cms,
         status: connection.status,
-        manualLoginRequired: true,
+        manualLoginRequired: connection.cms === "squarespace",
       };
     }),
   );
@@ -116,7 +116,7 @@ export function registerConnectionTools(
   server.registerTool(
     "validate_connection",
     {
-      description: "Explicitly validate the selected connection's authenticated browser session. This does not independently verify the Squarespace account principal.",
+      description: "Explicitly validate the connection's authenticated session. WordPress validation verifies the REST principal via /users/me; Squarespace validation reports an authenticated browser session only and does not independently verify the account principal.",
       inputSchema: connectionIdSchema,
       outputSchema,
       annotations: mutationAnnotations,
@@ -128,7 +128,7 @@ export function registerConnectionTools(
         cms: connection.cms,
         status: connection.status,
         sessionAuthenticated: connection.status === "connected",
-        principalVerification: "unavailable",
+        principalVerification: connection.cms === "wordpress" && connection.status === "connected" ? "verified" : "unavailable",
       };
     }),
   );
@@ -180,7 +180,7 @@ export function registerConnectionTools(
         connectionId: connection.id,
         cms: connection.cms,
         status: connection.status,
-        manualLoginRequired: true,
+        manualLoginRequired: connection.cms === "squarespace",
       };
     }),
   );
@@ -198,7 +198,7 @@ export function registerConnectionTools(
       annotations: destructiveAnnotations,
     },
     async ({ connection_id }) => runTool("remove_connection", async () => {
-      if (adapter.legacyId !== undefined && connection_id === adapter.legacyId) {
+      if (adapter?.legacyId !== undefined && connection_id === adapter.legacyId) {
         throw new ConnectionRegistryError(
           "CONNECTION_LEGACY_PROTECTED",
           "The legacy-bound connection cannot be removed through remove_connection; " +

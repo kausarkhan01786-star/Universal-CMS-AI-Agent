@@ -1,6 +1,6 @@
 # Capability Matrix
 
-Generated from the actual code at commit `004aaf0`, updated in Milestone 6: the capability
+Generated from the actual code, updated in Milestone 7 (WordPress adapter): the capability
 registry (`src/capabilities/capability-registry.ts`,
 `src/capabilities/providers/squarespace.ts`) and the MCP tool registrations in
 `src/tools/`. Where this document, the README, or the blueprint disagree, the
@@ -179,8 +179,8 @@ result shape.
 
 | CMS | Support | Notes |
 |---|---|---|
-| WordPress | Unsupported | Present in `CMS_IDS` and the registry only as `UNKNOWN_NEEDS_INVESTIGATION` for every capability. No adapter, no tools. `create_connection` with `cms: "wordpress"` fails closed with `CONNECTION_ADAPTER_UNAVAILABLE`. |
-| Wix | Unsupported | Same as WordPress: registry placeholder only, no adapter, no tools. |
+| WordPress | Conditional (mock-verified, **not live-verified**) | REST API (wp-json) adapter with Application Password auth from `WORDPRESS_SITE_URL` / `WORDPRESS_USERNAME` / `WORDPRESS_APPLICATION_PASSWORD` environment config, bound to a single connection (a second WordPress connection fails closed). Tools: `wordpress_site_identity`, `wordpress_list_pages`, `wordpress_list_posts`, `wordpress_list_media`, `wordpress_inspect_page`, `wordpress_inspect_post` (read-only, connection-bound); `wordpress_create_draft_page`, `wordpress_create_draft_post`, `wordpress_update_draft` (draft-only, connection-bound approval, re-read verified, never publish); `wordpress_publish_content` (separate `content.publish` approval only). `website.pages`/`website.content` are `PARTIALLY_IMPLEMENTED`; delete is `NOT_IMPLEMENTED`; all other capabilities remain `UNKNOWN_NEEDS_INVESTIGATION`. Verified against a local mock WordPress REST server + conformance suite only — no real WordPress site has been tested. |
+| Wix | Unsupported | Registry placeholder only (`UNKNOWN_NEEDS_INVESTIGATION`), no adapter, no tools. `create_connection` with `cms: "wix"` fails closed with `CONNECTION_ADAPTER_UNAVAILABLE`. |
 | Webflow, Shopify, others | Unsupported | Not in `CMS_IDS`, no adapter, no tools. Commerce support above is Squarespace Commerce API reads only, not a Shopify adapter. |
 
 ## Explicitly unsupported (fail closed, never faked)
