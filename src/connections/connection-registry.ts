@@ -196,42 +196,108 @@ export class ConnectionRegistry {
     return [...this.records.values()].map(copyMetadata);
   }
 
+  /** Whether a connection adapter is registered for the given CMS. */
+  hasAdapter(cms: CmsId): boolean {
+    return this.adapters.has(cms);
+  }
+
+  /** CMS identifiers with a registered connection adapter, in registration order. */
+  registeredCms(): readonly CmsId[] {
+    return [...this.adapters.keys()];
+  }
+
   async startConnect(connectionId: ConnectionId): Promise<ConnectionMetadata> {
+    return this.withConnectionLock(connectionId, () =>
+      this.startConnectLocked(connectionId),
+    );
+  }
+
+  /**
+   * Explicit reconnect for a connection that was previously established or
+   * attempted. Only needs_reconnect, expired, failed, and disconnected may
+   * reconnect; every other state fails closed with guidance instead of
+   * silently behaving like a first-time connect.
+   */
+  async reconnect(connectionId: ConnectionId): Promise<ConnectionMetadata> {
     return this.withConnectionLock(connectionId, async () => {
       const current = await this.get(connectionId);
-      const adapter = this.adapterFor(current.cms);
-      if (!canTransition(current.status, "connecting")) {
-        throw invalidTransitionError(current.status, "connecting");
+      const reconnectable: readonly ConnectionStatus[] = [
+        "needs_reconnect",
+        "expired",
+        "failed",
+        "disconnected",
+      ];
+      if (!reconnectable.includes(current.status)) {
+        throw new ConnectionRegistryError(
+          "CONNECTION_INVALID_TRANSITION",
+          reconnectGuidance(current.status),
+        );
       }
-
-      this.invalidateEpoch(connectionId);
-      const connecting = await this.transition(connectionId, "connecting");
-      const deadline = Date.now() + this.connectTimeoutMs;
-      this.connectionDeadlines.set(connectionId, deadline);
-      const attemptId = randomUUID();
-      this.connectionAttempts.set(connectionId, attemptId);
-      this.scheduleConnectTimeout(connectionId, this.connectTimeoutMs, attemptId);
-
-      try {
-        await adapter.startLogin(connectionId);
-        return connecting;
-      } catch {
-        this.clearConnectTimeout(connectionId);
-        await this.transition(connectionId, "disconnecting");
-        try {
-          await adapter.cancelLogin(connectionId);
-          await this.transition(connectionId, "failed");
-          throw operationFailedError("The login context could not be started.");
-        } catch {
-          const currentStatus = (await this.get(connectionId)).status;
-          if (currentStatus === "disconnecting") {
-            await this.transition(connectionId, "needs_reconnect");
-            throw operationFailedError("The login context could not be started or cleaned up.");
-          }
-          throw operationFailedError("The login context could not be started.");
-        }
-      }
+      return this.startConnectLocked(connectionId);
     });
+  }
+
+  /**
+   * Removes the connection metadata record only. Adapter-owned browser
+   * profiles and session data are never deleted here. Only created,
+   * cancelled, failed, and disconnected records may be removed; anything
+   * with a live or uncertain runtime must be disconnected first.
+   */
+  async remove(connectionId: ConnectionId): Promise<ConnectionMetadata> {
+    return this.withConnectionLock(connectionId, async () => {
+      const current = await this.get(connectionId);
+      assertRemovable(current.status);
+      return this.stateMutex.runExclusive(async () => {
+        const record = this.records.get(connectionId);
+        if (!record) throw connectionNotFoundError();
+        assertRemovable(record.status);
+        const next = new Map(this.records);
+        next.delete(connectionId);
+        await this.persist(next);
+        this.replaceRecords(next);
+        this.clearConnectTimeout(connectionId);
+        this.invalidateEpoch(connectionId);
+        return copyMetadata(record);
+      });
+    });
+  }
+
+  private async startConnectLocked(
+    connectionId: ConnectionId,
+  ): Promise<ConnectionMetadata> {
+    const current = await this.get(connectionId);
+    const adapter = this.adapterFor(current.cms);
+    if (!canTransition(current.status, "connecting")) {
+      throw invalidTransitionError(current.status, "connecting");
+    }
+
+    this.invalidateEpoch(connectionId);
+    const connecting = await this.transition(connectionId, "connecting");
+    const deadline = Date.now() + this.connectTimeoutMs;
+    this.connectionDeadlines.set(connectionId, deadline);
+    const attemptId = randomUUID();
+    this.connectionAttempts.set(connectionId, attemptId);
+    this.scheduleConnectTimeout(connectionId, this.connectTimeoutMs, attemptId);
+
+    try {
+      await adapter.startLogin(connectionId);
+      return connecting;
+    } catch {
+      this.clearConnectTimeout(connectionId);
+      await this.transition(connectionId, "disconnecting");
+      try {
+        await adapter.cancelLogin(connectionId);
+        await this.transition(connectionId, "failed");
+        throw operationFailedError("The login context could not be started.");
+      } catch {
+        const currentStatus = (await this.get(connectionId)).status;
+        if (currentStatus === "disconnecting") {
+          await this.transition(connectionId, "needs_reconnect");
+          throw operationFailedError("The login context could not be started or cleaned up.");
+        }
+        throw operationFailedError("The login context could not be started.");
+      }
+    }
   }
 
   async validate(connectionId: ConnectionId): Promise<ConnectionMetadata> {
@@ -648,6 +714,40 @@ export class ConnectionSelection {
 
   clear(): void {
     this.selectedContext = undefined;
+  }
+}
+
+const REMOVABLE_STATUSES: readonly ConnectionStatus[] = [
+  "created",
+  "cancelled",
+  "failed",
+  "disconnected",
+];
+
+function assertRemovable(status: ConnectionStatus): void {
+  if (REMOVABLE_STATUSES.includes(status)) return;
+  throw new ConnectionRegistryError(
+    "CONNECTION_NOT_REMOVABLE",
+    `A connection in '${status}' state cannot be removed. ` +
+      "Disconnect or cancel it first; removal deletes only the metadata " +
+      "record, never the browser profile.",
+  );
+}
+
+function reconnectGuidance(status: ConnectionStatus): string {
+  switch (status) {
+    case "created":
+      return "This connection has never been connected; use connect_connection for the first login.";
+    case "connecting":
+      return "A login attempt is already in progress; validate or cancel it instead of reconnecting.";
+    case "connected":
+      return "This connection is already connected; disconnect it before reconnecting.";
+    case "cancelled":
+      return "The previous login was cancelled; use connect_connection to start a new login.";
+    case "disconnecting":
+      return "This connection is still disconnecting; wait for it to finish before reconnecting.";
+    default:
+      return `A connection in '${status}' state cannot be reconnected.`;
   }
 }
 

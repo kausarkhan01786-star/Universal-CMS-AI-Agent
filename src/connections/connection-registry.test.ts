@@ -317,3 +317,138 @@ test("unavailable adapters do not create a false connecting state", async () => 
   );
   assert.equal((await registry.get(connection.id)).status, "created");
 });
+
+test("remove deletes only removable metadata records and fails closed otherwise", async () => {
+  const adapter = new TestConnectionAdapter();
+  const registry = ConnectionRegistry.inMemory({ adapters: [adapter] });
+
+  const created = await registry.create("squarespace");
+  const removedCreated = await registry.remove(created.id);
+  assert.equal(removedCreated.id, created.id);
+  await assert.rejects(registry.get(created.id), isRegistryError("CONNECTION_NOT_FOUND"));
+  await assert.rejects(registry.remove(created.id), isRegistryError("CONNECTION_NOT_FOUND"));
+
+  const live = await registry.create("squarespace");
+  await registry.startConnect(live.id);
+  await assert.rejects(registry.remove(live.id), isRegistryError("CONNECTION_NOT_REMOVABLE"));
+  adapter.states.set(live.id, "connected");
+  await registry.validate(live.id);
+  await assert.rejects(registry.remove(live.id), isRegistryError("CONNECTION_NOT_REMOVABLE"));
+  assert.equal((await registry.get(live.id)).status, "connected");
+
+  const selection = new ConnectionSelection(registry);
+  await selection.select(live.id);
+  await registry.disconnect(live.id);
+  const removedLive = await registry.remove(live.id);
+  assert.equal(removedLive.status, "disconnected");
+  await assert.rejects(selection.capture(), isRegistryError("CONNECTION_NOT_FOUND"));
+  assert.equal((await registry.list()).length, 0);
+});
+
+test("remove requires disconnect first from expired and needs_reconnect states", async () => {
+  const adapter = new TestConnectionAdapter();
+  const registry = ConnectionRegistry.inMemory({ adapters: [adapter] });
+
+  const expiring = await registry.create("squarespace");
+  await connectAndValidate(registry, adapter, expiring.id);
+  adapter.states.set(expiring.id, "expired");
+  assert.equal((await registry.validate(expiring.id)).status, "expired");
+  await assert.rejects(
+    registry.remove(expiring.id),
+    isRegistryError("CONNECTION_NOT_REMOVABLE"),
+  );
+  await registry.disconnect(expiring.id);
+  assert.equal((await registry.remove(expiring.id)).status, "disconnected");
+
+  const ensured = await registry.ensure(
+    "squarespace",
+    "b7d2f1a4-3c5e-4a6b-8d9e-1f2a3b4c5d6e",
+  );
+  assert.equal(ensured.status, "needs_reconnect");
+  await assert.rejects(
+    registry.remove(ensured.id),
+    isRegistryError("CONNECTION_NOT_REMOVABLE"),
+  );
+  await registry.disconnect(ensured.id);
+  assert.equal((await registry.remove(ensured.id)).id, ensured.id);
+});
+
+test("remove is persisted and survives registry reopen", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "connection-registry-remove-"));
+  const filePath = join(directory, "connections.json");
+  const store = new JsonFileConnectionMetadataStore(filePath);
+  let registry: ConnectionRegistry | undefined;
+  try {
+    registry = await ConnectionRegistry.open({ store });
+    const kept = await registry.create("squarespace");
+    const dropped = await registry.create("squarespace");
+    await registry.remove(dropped.id);
+    await registry.close();
+    registry = undefined;
+
+    registry = await ConnectionRegistry.open({ store });
+    const listed = await registry.list();
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0]?.id, kept.id);
+    await registry.close();
+    registry = undefined;
+  } finally {
+    if (registry) await registry.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("reconnect works from needs_reconnect, expired, failed, and disconnected only", async () => {
+  const adapter = new TestConnectionAdapter();
+  const registry = ConnectionRegistry.inMemory({ adapters: [adapter] });
+
+  const ensured = await registry.ensure(
+    "squarespace",
+    "c8e3a2b5-4d6f-4b7c-9e0f-2a3b4c5d6e7f",
+  );
+  assert.equal((await registry.reconnect(ensured.id)).status, "connecting");
+  await assert.rejects(
+    registry.reconnect(ensured.id),
+    isRegistryError("CONNECTION_INVALID_TRANSITION"),
+  );
+  await registry.cancel(ensured.id);
+  await assert.rejects(
+    registry.reconnect(ensured.id),
+    isRegistryError("CONNECTION_INVALID_TRANSITION"),
+  );
+
+  const connection = await registry.create("squarespace");
+  await assert.rejects(
+    registry.reconnect(connection.id),
+    isRegistryError("CONNECTION_INVALID_TRANSITION"),
+  );
+  await connectAndValidate(registry, adapter, connection.id);
+  await assert.rejects(
+    registry.reconnect(connection.id),
+    isRegistryError("CONNECTION_INVALID_TRANSITION"),
+  );
+  adapter.states.set(connection.id, "expired");
+  assert.equal((await registry.validate(connection.id)).status, "expired");
+  assert.equal((await registry.reconnect(connection.id)).status, "connecting");
+  adapter.states.set(connection.id, "connected");
+  await registry.validate(connection.id);
+  await registry.disconnect(connection.id);
+  assert.equal((await registry.reconnect(connection.id)).status, "connecting");
+  await registry.cancel(connection.id);
+
+  adapter.failStart = true;
+  const failing = await registry.create("squarespace");
+  await assert.rejects(registry.startConnect(failing.id));
+  assert.equal((await registry.get(failing.id)).status, "failed");
+  adapter.failStart = false;
+  assert.equal((await registry.reconnect(failing.id)).status, "connecting");
+});
+
+test("adapter availability is explicit per CMS", async () => {
+  const adapter = new TestConnectionAdapter();
+  const registry = ConnectionRegistry.inMemory({ adapters: [adapter] });
+  assert.equal(registry.hasAdapter("squarespace"), true);
+  assert.equal(registry.hasAdapter("wordpress"), false);
+  assert.equal(registry.hasAdapter("wix"), false);
+  assert.deepEqual(registry.registeredCms(), ["squarespace"]);
+});

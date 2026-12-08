@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { CMS_IDS } from "../capabilities/capability-types.js";
 import { ConnectionRegistry, ConnectionSelection } from "../connections/connection-registry.js";
+import { ConnectionRegistryError } from "../connections/connection-types.js";
 import { SquarespaceConnectionAdapter } from "../adapters/squarespace/squarespace-connection.adapter.js";
 import { outputSchema, runTool } from "./tool-helpers.js";
 
@@ -11,6 +13,13 @@ const connectionIdSchema = z.object({
 const mutationAnnotations = {
   readOnlyHint: false,
   destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+} as const;
+
+const destructiveAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: true,
   idempotentHint: false,
   openWorldHint: false,
 } as const;
@@ -53,13 +62,30 @@ export function registerConnectionTools(
   server.registerTool(
     "create_connection",
     {
-      description: "Create a new Squarespace connection record. This does not open a browser or modify a website.",
-      inputSchema: z.object({}),
+      description:
+        "Create a new connection record for the given CMS (defaults to squarespace). " +
+        "Fails closed if no adapter is registered for that CMS; it never silently " +
+        "creates a connection for a different CMS. This does not open a browser or modify a website.",
+      inputSchema: z.object({
+        cms: z.enum(CMS_IDS).optional().describe(
+          "CMS for the new connection. Defaults to squarespace for backward compatibility.",
+        ),
+      }),
       outputSchema,
       annotations: mutationAnnotations,
     },
-    async () => runTool("create_connection", async () => {
-      const connection = await registry.create("squarespace");
+    async ({ cms }) => runTool("create_connection", async () => {
+      const targetCms = cms ?? "squarespace";
+      if (!registry.hasAdapter(targetCms)) {
+        const supported = registry.registeredCms();
+        throw new ConnectionRegistryError(
+          "CONNECTION_ADAPTER_UNAVAILABLE",
+          `No connection adapter is registered for '${targetCms}'. ` +
+            `Supported CMS: ${supported.length > 0 ? supported.join(", ") : "none"}. ` +
+            "No connection was created.",
+        );
+      }
+      const connection = await registry.create(targetCms);
       return {
         connectionId: connection.id,
         cms: connection.cms,
@@ -71,7 +97,7 @@ export function registerConnectionTools(
   server.registerTool(
     "connect_connection",
     {
-      description: "Open the visible login browser for this connection. Complete sign-in manually, then call validate_connection. Existing website editing tools are not yet routed by connection selection.",
+      description: "Open the visible login browser for this connection. Complete sign-in manually, then call validate_connection. Discovery/inspection tools are connection-bound; editing tools are not yet bound and are refused while a non-legacy connection is selected.",
       inputSchema: connectionIdSchema,
       outputSchema,
       annotations: mutationAnnotations,
@@ -124,7 +150,7 @@ export function registerConnectionTools(
   server.registerTool(
     "disconnect_connection",
     {
-      description: "Close a connection's local browser context and invalidate its session. This does not claim Squarespace server-side sign-out or affect existing website editing tools.",
+      description: "Close a connection's local browser context and invalidate its session. This does not claim Squarespace server-side sign-out or affect legacy editing tools.",
       inputSchema: connectionIdSchema,
       outputSchema,
       annotations: mutationAnnotations,
@@ -137,9 +163,64 @@ export function registerConnectionTools(
   );
 
   server.registerTool(
+    "reconnect_connection",
+    {
+      description:
+        "Reconnect a connection in needs_reconnect, expired, failed, or disconnected state: " +
+        "opens the visible login browser again, then call validate_connection. " +
+        "Other states fail with guidance (use connect_connection for a first login). " +
+        "Discovery/inspection tools are connection-bound; editing tools are not yet bound and are refused while a non-legacy connection is selected.",
+      inputSchema: connectionIdSchema,
+      outputSchema,
+      annotations: mutationAnnotations,
+    },
+    async ({ connection_id }) => runTool("reconnect_connection", async () => {
+      const connection = await registry.reconnect(connection_id);
+      return {
+        connectionId: connection.id,
+        cms: connection.cms,
+        status: connection.status,
+        manualLoginRequired: true,
+      };
+    }),
+  );
+
+  server.registerTool(
+    "remove_connection",
+    {
+      description:
+        "Remove a connection's metadata record only. The browser profile directory and any " +
+        "saved session data are NOT deleted. Only created, cancelled, failed, or disconnected " +
+        "connections can be removed; disconnect first otherwise. The legacy-bound connection " +
+        "cannot be removed through this tool.",
+      inputSchema: connectionIdSchema,
+      outputSchema,
+      annotations: destructiveAnnotations,
+    },
+    async ({ connection_id }) => runTool("remove_connection", async () => {
+      if (adapter.legacyId !== undefined && connection_id === adapter.legacyId) {
+        throw new ConnectionRegistryError(
+          "CONNECTION_LEGACY_PROTECTED",
+          "The legacy-bound connection cannot be removed through remove_connection; " +
+            "its profile binding would be left dangling. No record was removed.",
+        );
+      }
+      const removed = await registry.remove(connection_id);
+      if (selection.selectedId === removed.id) selection.clear();
+      return {
+        connectionId: removed.id,
+        cms: removed.cms,
+        removed: true,
+        profileDeleted: false,
+        note: "Metadata record removed only; the browser profile directory was not deleted.",
+      };
+    }),
+  );
+
+  server.registerTool(
     "select_connection",
     {
-      description: "Select a validated connection for this MCP session only. Existing website editing tools are not yet bound to this selection.",
+      description: "Select a validated connection for this MCP session only. Discovery/inspection tools use this selection; editing tools are not yet bound and are refused while a non-legacy connection is selected.",
       inputSchema: connectionIdSchema,
       outputSchema,
       annotations: mutationAnnotations,
