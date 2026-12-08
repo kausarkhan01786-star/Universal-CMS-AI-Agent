@@ -1169,6 +1169,92 @@ test("direct page mutation entry points require authorization and Save approval 
   assert.equal(browserCalls, 0);
 });
 
+function createPanelRetryFixture(panelAppearsOnAttempt: number): {
+  pages: SquarespacePagesService;
+  openCount: () => number;
+  waitTimeouts: number[];
+} {
+  let opens = 0;
+  const waitTimeouts: number[] = [];
+  const locator = {
+    async waitFor(options: { state: string; timeout: number }): Promise<void> {
+      waitTimeouts.push(options.timeout);
+      if (opens < panelAppearsOnAttempt) {
+        const error = new Error("Timeout exceeded while waiting for locator.");
+        error.name = "TimeoutError";
+        throw error;
+      }
+    },
+    first() {
+      return locator;
+    },
+    nth() {
+      return locator;
+    },
+    async count(): Promise<number> {
+      return 0;
+    },
+  };
+  const page = {
+    locator: () => locator,
+    async evaluate(): Promise<unknown[]> {
+      return [];
+    },
+    url: () =>
+      "https://fixture.squarespace.com/config/pages?token=secret-value",
+  } as unknown as Page;
+  const pages = new SquarespacePagesService({
+    async listWebsites() {
+      return [website];
+    },
+    getWebsite() {
+      return website;
+    },
+    async openWebsitePages() {
+      opens += 1;
+    },
+    async openWebsiteUrl() {},
+    async getCurrentPage() {
+      return page;
+    },
+    async captureScreenshot(fileName?: string) {
+      return fileName ?? "fixture-screenshot.png";
+    },
+  }, new FixtureMutationApprovalGuard());
+  return { pages, openCount: () => opens, waitTimeouts };
+}
+
+test("retries Pages panel navigation once when the panel loads slowly", async () => {
+  const { pages, openCount, waitTimeouts } = createPanelRetryFixture(2);
+  const records = await pages.listPages(website.id);
+  assert.deepEqual(records, []);
+  assert.equal(openCount(), 2);
+  // Panel waits use the 60s slow-load floor, not the 30s default.
+  assert.ok(waitTimeouts.length > 0);
+  assert.ok(waitTimeouts.every((timeout) => timeout === 60_000));
+});
+
+test("gives up after two Pages panel attempts with a query-free location", async () => {
+  const { pages, openCount } = createPanelRetryFixture(Number.POSITIVE_INFINITY);
+  await assert.rejects(
+    () => pages.listPages(website.id),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(
+        (error as { code?: string }).code,
+        "PAGES_PANEL_NOT_FOUND",
+      );
+      assert.match(
+        error.message,
+        /https:\/\/fixture\.squarespace\.com\/config\/pages/,
+      );
+      assert.doesNotMatch(error.message, /secret-value|token=/);
+      return true;
+    },
+  );
+  assert.equal(openCount(), 2);
+});
+
 async function createFixture(): Promise<{
   browser: Browser;
   page: Page;

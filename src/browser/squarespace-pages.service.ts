@@ -19,6 +19,10 @@ import { assertAllowedSquarespaceUrl } from "./browser-security.js";
 import type { SquarespaceBrowserService, WebsiteSummary } from "./squarespace-browser.service.js";
 
 const PAGES_PANEL_SELECTOR = '[data-test="pages-panel"]';
+// The Squarespace config SPA can take well over 30s after domcontentloaded
+// to render the Pages panel on a slow connection (observed live), so panel
+// waits get a higher floor than other locator waits.
+const PAGES_PANEL_TIMEOUT_MS = 60_000;
 const PAGE_ITEM_SELECTOR = '[data-test="pages-panel-item"]';
 const GROUP_SELECTOR = '[data-test="pages-panel-group"]';
 export const SQUARESPACE_PAGE_SECTION_SELECTOR = '[data-test="page-section"]';
@@ -1692,9 +1696,7 @@ export class SquarespacePagesService {
 
   private async readWebsitePages(websiteId: string): Promise<SquarespacePage[]> {
     const website = this.browser.getWebsite(websiteId);
-    await this.browser.openWebsitePages(websiteId);
-    const page = await this.browser.getCurrentPage();
-    await this.waitForPagesPanel(page);
+    const page = await this.openPagesPanelWithRetry(websiteId);
 
     const collapsedFolderKeys: string[] = [];
     try {
@@ -1839,15 +1841,47 @@ export class SquarespacePagesService {
     return result;
   }
 
+  /**
+   * Open the Pages panel, retrying once with a fresh read-only navigation
+   * if the panel does not render in time (slow config SPA load). Only
+   * PAGES_PANEL_NOT_FOUND is retried; execution stops and other errors
+   * propagate immediately.
+   */
+  private async openPagesPanelWithRetry(websiteId: string): Promise<Page> {
+    for (let attempt = 1; ; attempt += 1) {
+      await this.browser.openWebsitePages(websiteId);
+      const page = await this.browser.getCurrentPage();
+      try {
+        await this.waitForPagesPanel(page);
+        return page;
+      } catch (error) {
+        const retryable =
+          error instanceof SquarespaceBrowserError &&
+          error.code === "PAGES_PANEL_NOT_FOUND";
+        if (!retryable || attempt >= 2) throw error;
+      }
+    }
+  }
+
   private async waitForPagesPanel(page: Page): Promise<void> {
+    const timeoutMs = Math.max(this.timeoutMs, PAGES_PANEL_TIMEOUT_MS);
     try {
-      await this.waitForLocator(page.locator(PAGES_PANEL_SELECTOR), "visible");
-      await this.waitForLocator(page.locator(`${GROUP_SELECTOR} h2`).first(), "visible");
+      await this.waitForLocator(page.locator(PAGES_PANEL_SELECTOR), "visible", timeoutMs);
+      await this.waitForLocator(page.locator(`${GROUP_SELECTOR} h2`).first(), "visible", timeoutMs);
     } catch (error) {
       if (error instanceof ExecutionStoppedError) throw error;
+      // Origin + pathname only: the query string could carry tokens, and
+      // the path distinguishes a login redirect from a slow panel render.
+      let location = "";
+      try {
+        const current = new URL(page.url());
+        location = ` Current page: ${current.origin}${current.pathname}.`;
+      } catch {
+        // Unparseable URL (e.g. about:blank); omit location diagnostics.
+      }
       throw new SquarespaceBrowserError(
         "PAGES_PANEL_NOT_FOUND",
-        "The Squarespace Pages panel did not finish loading. Confirm that the selected website is accessible and retry.",
+        `The Squarespace Pages panel did not finish loading.${location} Confirm that the selected website is accessible and retry.`,
         { cause: error },
       );
     }
@@ -1856,11 +1890,12 @@ export class SquarespacePagesService {
   private async waitForLocator(
     locator: Locator,
     state: "visible" | "attached",
+    timeoutMs: number = this.timeoutMs,
   ): Promise<void> {
     await waitForLocatorState(
       locator,
       state,
-      this.timeoutMs,
+      timeoutMs,
       currentBrowserExecutionContext(),
     );
   }
