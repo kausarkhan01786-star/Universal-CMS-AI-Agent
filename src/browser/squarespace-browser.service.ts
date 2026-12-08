@@ -581,9 +581,13 @@ export class SquarespaceBrowserService {
     } catch (error) {
       await this.releaseBrowserProfileLease();
       if (error instanceof SquarespaceBrowserError) throw error;
+      const causeMessage = error instanceof Error ? error.message : "";
+      const hint = causeMessage.includes("Executable doesn't exist")
+        ? "Playwright Chromium is not installed; run `npx playwright install chromium` and retry."
+        : "If another browser is using this profile, stop that owner before retrying. Do not delete the profile to recover a session.";
       throw new SquarespaceBrowserError(
         "BROWSER_LAUNCH_FAILED",
-        "Could not launch visible Chromium with the persistent profile. If another browser is using it, stop that owner before retrying. Do not delete the profile to recover a session.",
+        `Could not launch visible Chromium with the persistent profile. ${hint}`,
         { cause: error },
       );
     }

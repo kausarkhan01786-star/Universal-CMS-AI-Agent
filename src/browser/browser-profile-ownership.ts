@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { SquarespaceBrowserError } from "./browser-errors.js";
+import { isProcessAlive } from "../utils/writer-lock.js";
 
 export const PROFILE_OWNERSHIP_MARKER_FILE = "browser-profile.owner.json";
 
@@ -26,21 +27,29 @@ export class BrowserProfileOwnership {
 
   static async assertProfileAvailable(profileDirectory: string): Promise<void> {
     const markerPath = BrowserProfileOwnership.getMarkerPath(profileDirectory);
-    if (existsSync(markerPath)) {
-      let markerContent: string | undefined;
-      try {
-        markerContent = await readFile(markerPath, "utf8");
-      } catch {
-        // preserve marker even if unreadable
-      }
+    if (!existsSync(markerPath)) return;
 
-      // Preserve the existing separate browser-profile ownership mechanism.
-      // Do not delete or bypass its marker after a crash.
-      throw new SquarespaceBrowserError(
-        "BROWSER_LAUNCH_FAILED",
-        "Could not launch visible Chromium with the persistent profile. If another browser is using this profile, close it before retrying. Do not delete the profile to recover a session.",
-      );
+    // Recover only when the marker's owner process is verifiably dead
+    // (e.g. a previous server crashed or was killed). A live or
+    // unverifiable owner keeps blocking launch.
+    let ownerPid: number | undefined;
+    try {
+      const parsed = JSON.parse(await readFile(markerPath, "utf8")) as { pid?: unknown };
+      if (typeof parsed.pid === "number" && Number.isSafeInteger(parsed.pid) && parsed.pid > 0) {
+        ownerPid = parsed.pid;
+      }
+    } catch {
+      // Unreadable marker: preserve it and fail closed below.
     }
+    if (ownerPid !== undefined && ownerPid !== process.pid && !isProcessAlive(ownerPid)) {
+      await unlink(markerPath).catch(() => undefined);
+      if (!existsSync(markerPath)) return;
+    }
+
+    throw new SquarespaceBrowserError(
+      "BROWSER_LAUNCH_FAILED",
+      "The persistent browser profile is marked as owned by another Squarespace MCP process. Close any other running MCP server (for example in Kilo Code or another terminal) before retrying. Do not delete the profile to recover a session.",
+    );
   }
 
   static async writeMarker(profileDirectory: string): Promise<string> {
@@ -114,7 +123,27 @@ export async function acquireBrowserProfileOwnership(
 
   let directoryCreated = false;
   try {
-    await mkdir(lockDirectory, { mode: 0o700 });
+    try {
+      await mkdir(lockDirectory, { mode: 0o700 });
+    } catch (error) {
+      if (!isAlreadyExistsError(error)) throw error;
+      // Recover a sidecar left by a verifiably dead owner process.
+      let ownerPid: number | undefined;
+      try {
+        const parsed = JSON.parse(await readFile(ownerFile, "utf8")) as { pid?: unknown };
+        if (typeof parsed.pid === "number" && Number.isSafeInteger(parsed.pid) && parsed.pid > 0) {
+          ownerPid = parsed.pid;
+        }
+      } catch {
+        // Unverifiable owner: fail closed below.
+      }
+      if (ownerPid === undefined || ownerPid === process.pid || isProcessAlive(ownerPid)) {
+        throw error;
+      }
+      await unlink(ownerFile).catch(() => undefined);
+      await rmdir(lockDirectory).catch(() => undefined);
+      await mkdir(lockDirectory, { mode: 0o700 });
+    }
     directoryCreated = true;
     await writeFile(ownerFile, JSON.stringify({ pid: process.pid, token: ownershipToken }), {
       encoding: "utf8",

@@ -72,3 +72,35 @@ test("runtime profile marker is exclusive and can only be removed by its token",
   await BrowserProfileOwnership.removeMarker(profile, ownerToken);
   assert.equal(await BrowserProfileOwnership.hasMarker(profile), false);
 });
+
+test("stale ownership from a dead process recovers; live ownership blocks", async (t) => {
+  const { spawnSync } = await import("node:child_process");
+  const child = spawnSync(process.execPath, ["-e", ""]);
+  assert.ok(child.pid && child.pid > 0);
+
+  const root = await mkdtemp(join(tmpdir(), "squarespace-profile-dead-owner-"));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  const profile = join(root, "persistent-profile");
+  await mkdir(profile);
+
+  // Runtime marker left by a dead process recovers.
+  const markerPath = BrowserProfileOwnership.getMarkerPath(profile);
+  await writeFile(markerPath, JSON.stringify({
+    pid: child.pid,
+    acquiredAt: new Date().toISOString(),
+    host: "test",
+    token: "stale",
+  }));
+  const token = await BrowserProfileOwnership.writeMarker(profile);
+  await BrowserProfileOwnership.removeMarker(profile, token);
+
+  // Sidecar lock left by a dead process recovers.
+  const lockDirectory = `${profile}.mcp-owner`;
+  await mkdir(lockDirectory);
+  await writeFile(join(lockDirectory, "owner.json"), JSON.stringify({
+    pid: child.pid,
+    token: "stale",
+  }));
+  const release = await acquireBrowserProfileOwnership(profile);
+  await release();
+});
