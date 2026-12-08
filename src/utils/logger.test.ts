@@ -78,3 +78,38 @@ test("LOG_LEVEL=error suppresses info diagnostics but keeps errors", () => {
   assert.equal(stderrChunks.length, 1);
   assert.equal(JSON.parse(stderrChunks[0]!).event, "kept_error");
 });
+
+test("logs a message only when the caller explicitly opts in, sanitized and capped", () => {
+  const originalStderrWrite = process.stderr.write;
+  const stderrChunks: string[] = [];
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderrChunks.push(chunk.toString());
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    // No opt-in: message stays out even for a coded error.
+    logError(
+      "no_message",
+      Object.assign(new Error("private detail"), { code: "SOME_CODE" }),
+      { toolName: "list_pages" },
+    );
+    // Opt-in: control characters stripped, length capped at 500.
+    logError(
+      "with_message",
+      Object.assign(new Error("ignored"), { code: "PAGES_PANEL_NOT_FOUND" }),
+      { toolName: "inspect_page_sections" },
+      { message: `Panel missing.\nDiagnostics: pagesPanelCount=0 ${"x".repeat(600)}` },
+    );
+  } finally {
+    process.stderr.write = originalStderrWrite;
+  }
+  const records = stderrChunks.map(
+    (chunk) => JSON.parse(chunk) as { error: Record<string, unknown> },
+  );
+  assert.equal("message" in records[0]!.error, false);
+  assert.equal(stderrChunks[0]!.includes("private detail"), false);
+  const message = records[1]!.error.message as string;
+  assert.match(message, /^Panel missing\. Diagnostics: pagesPanelCount=0 /);
+  assert.equal(message.includes("\n"), false);
+  assert.equal(message.length, 500);
+});

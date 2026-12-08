@@ -6,6 +6,7 @@ import {
   SquarespacePagesService,
 } from "./squarespace-pages.service.js";
 import type { WebsiteSummary } from "./squarespace-browser.service.js";
+import { SquarespaceBrowserError } from "./browser-errors.js";
 import {
   MutationApprovalGuard,
   type MutationProposalInput,
@@ -1169,17 +1170,31 @@ test("direct page mutation entry points require authorization and Save approval 
   assert.equal(browserCalls, 0);
 });
 
-function createPanelRetryFixture(panelAppearsOnAttempt: number): {
+type PanelRecoveryMode = "first-open" | "reload" | "config-root" | "never";
+
+function createPanelRetryFixture(
+  mode: PanelRecoveryMode,
+  options: {
+    diagnostics?: Record<string, unknown> | "throw";
+    openError?: Error;
+  } = {},
+): {
   pages: SquarespacePagesService;
-  openCount: () => number;
+  opens: () => number;
+  reloads: () => number;
+  destinations: string[];
   waitTimeouts: number[];
 } {
   let opens = 0;
+  let reloads = 0;
+  let configRootVisited = false;
+  let panelReady = false;
+  const destinations: string[] = [];
   const waitTimeouts: number[] = [];
   const locator = {
-    async waitFor(options: { state: string; timeout: number }): Promise<void> {
-      waitTimeouts.push(options.timeout);
-      if (opens < panelAppearsOnAttempt) {
+    async waitFor(waitOptions: { state: string; timeout: number }): Promise<void> {
+      waitTimeouts.push(waitOptions.timeout);
+      if (!panelReady) {
         const error = new Error("Timeout exceeded while waiting for locator.");
         error.name = "TimeoutError";
         throw error;
@@ -1197,8 +1212,15 @@ function createPanelRetryFixture(panelAppearsOnAttempt: number): {
   };
   const page = {
     locator: () => locator,
-    async evaluate(): Promise<unknown[]> {
-      return [];
+    async evaluate(): Promise<unknown> {
+      if (options.diagnostics === "throw") {
+        throw new Error("Execution context was destroyed.");
+      }
+      return options.diagnostics ?? [];
+    },
+    async reload(): Promise<void> {
+      reloads += 1;
+      if (mode === "reload") panelReady = true;
     },
     url: () =>
       "https://fixture.squarespace.com/config/pages?token=secret-value",
@@ -1212,8 +1234,16 @@ function createPanelRetryFixture(panelAppearsOnAttempt: number): {
     },
     async openWebsitePages() {
       opens += 1;
+      if (options.openError) throw options.openError;
+      if (mode === "first-open") panelReady = true;
+      if (mode === "config-root" && configRootVisited) panelReady = true;
     },
-    async openWebsiteUrl() {},
+    async openWebsiteUrl(_websiteId: string, destination: string) {
+      destinations.push(destination);
+      if (new URL(destination).pathname === "/config") {
+        configRootVisited = true;
+      }
+    },
     async getCurrentPage() {
       return page;
     },
@@ -1221,23 +1251,50 @@ function createPanelRetryFixture(panelAppearsOnAttempt: number): {
       return fileName ?? "fixture-screenshot.png";
     },
   }, new FixtureMutationApprovalGuard());
-  return { pages, openCount: () => opens, waitTimeouts };
+  return {
+    pages,
+    opens: () => opens,
+    reloads: () => reloads,
+    destinations,
+    waitTimeouts,
+  };
 }
 
-test("retries Pages panel navigation once when the panel loads slowly", async () => {
-  const { pages, openCount, waitTimeouts } = createPanelRetryFixture(2);
-  const records = await pages.listPages(website.id);
+test("recovers the Pages panel with a reload when the first navigation hangs", async () => {
+  const fixture = createPanelRetryFixture("reload");
+  const records = await fixture.pages.listPages(website.id);
   assert.deepEqual(records, []);
-  assert.equal(openCount(), 2);
+  assert.equal(fixture.opens(), 1);
+  assert.equal(fixture.reloads(), 1);
+  assert.deepEqual(fixture.destinations, []);
   // Panel waits use the 60s slow-load floor, not the 30s default.
-  assert.ok(waitTimeouts.length > 0);
-  assert.ok(waitTimeouts.every((timeout) => timeout === 60_000));
+  assert.ok(fixture.waitTimeouts.length > 0);
+  assert.ok(fixture.waitTimeouts.every((timeout) => timeout === 60_000));
 });
 
-test("gives up after two Pages panel attempts with a query-free location", async () => {
-  const { pages, openCount } = createPanelRetryFixture(Number.POSITIVE_INFINITY);
+test("recovers the Pages panel via the config root when reload also hangs", async () => {
+  const fixture = createPanelRetryFixture("config-root");
+  const records = await fixture.pages.listPages(website.id);
+  assert.deepEqual(records, []);
+  assert.equal(fixture.opens(), 2);
+  assert.equal(fixture.reloads(), 1);
+  assert.deepEqual(fixture.destinations, [
+    "https://fixture.squarespace.com/config",
+  ]);
+});
+
+test("gives up after three Pages panel attempts with query-free diagnostics", async () => {
+  const fixture = createPanelRetryFixture("never", {
+    diagnostics: {
+      pagesPanelCount: 0,
+      groupCount: 0,
+      groupHeadingCount: 0,
+      dialogCount: 1,
+      readyState: "complete",
+    },
+  });
   await assert.rejects(
-    () => pages.listPages(website.id),
+    () => fixture.pages.listPages(website.id),
     (error: unknown) => {
       assert.ok(error instanceof Error);
       assert.equal(
@@ -1248,11 +1305,61 @@ test("gives up after two Pages panel attempts with a query-free location", async
         error.message,
         /https:\/\/fixture\.squarespace\.com\/config\/pages/,
       );
+      assert.match(
+        error.message,
+        /Diagnostics: pagesPanelCount=0 groupCount=0 groupHeadingCount=0 dialogCount=1 readyState=complete\./,
+      );
       assert.doesNotMatch(error.message, /secret-value|token=/);
       return true;
     },
   );
-  assert.equal(openCount(), 2);
+  assert.equal(fixture.opens(), 2);
+  assert.equal(fixture.reloads(), 1);
+  assert.deepEqual(fixture.destinations, [
+    "https://fixture.squarespace.com/config",
+  ]);
+});
+
+test("Pages panel diagnostics failure never masks the original error", async () => {
+  const fixture = createPanelRetryFixture("never", { diagnostics: "throw" });
+  await assert.rejects(
+    () => fixture.pages.listPages(website.id),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(
+        (error as { code?: string }).code,
+        "PAGES_PANEL_NOT_FOUND",
+      );
+      assert.doesNotMatch(error.message, /Diagnostics:/);
+      return true;
+    },
+  );
+  assert.equal(fixture.opens(), 2);
+  assert.equal(fixture.reloads(), 1);
+});
+
+test("does not retry Pages panel navigation on non-panel errors", async () => {
+  // Only PAGES_PANEL_NOT_FOUND advances to the next recovery attempt;
+  // other coded errors propagate immediately.
+  const fixture = createPanelRetryFixture("never", {
+    openError: new SquarespaceBrowserError(
+      "NAVIGATION_FAILED",
+      "Could not open the Pages panel.",
+    ),
+  });
+  await assert.rejects(
+    () => fixture.pages.listPages(website.id),
+    (error: unknown) => {
+      assert.equal(
+        (error as { code?: string }).code,
+        "NAVIGATION_FAILED",
+      );
+      return true;
+    },
+  );
+  assert.equal(fixture.opens(), 1);
+  assert.equal(fixture.reloads(), 0);
+  assert.deepEqual(fixture.destinations, []);
 });
 
 async function createFixture(): Promise<{

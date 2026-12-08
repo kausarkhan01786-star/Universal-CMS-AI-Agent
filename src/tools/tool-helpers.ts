@@ -54,10 +54,18 @@ export async function runTool(
           code: "UNEXPECTED_ERROR",
           message: "The operation failed unexpectedly. Check server diagnostics without exposing credentials.",
         };
-    logError("mcp_tool_failed", error, {
-      toolName,
-      code: detail.code,
-    });
+    logError(
+      "mcp_tool_failed",
+      error,
+      { toolName, code: detail.code },
+      // Only our own SquarespaceBrowserError messages go to diagnostics:
+      // they are hand-written, pathname-only (no query strings/secrets),
+      // and already returned to the MCP caller in the tool result. Other
+      // error types keep message-free logging.
+      error instanceof SquarespaceBrowserError
+        ? { message: error.message }
+        : {},
+    );
     return {
       isError: true,
       content: [{ type: "text", text: JSON.stringify({ error: detail }) }],

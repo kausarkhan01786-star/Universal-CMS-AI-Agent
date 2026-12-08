@@ -1842,25 +1842,87 @@ export class SquarespacePagesService {
   }
 
   /**
-   * Open the Pages panel, retrying once with a fresh read-only navigation
-   * if the panel does not render in time (slow config SPA load). Only
-   * PAGES_PANEL_NOT_FOUND is retried; execution stops and other errors
-   * propagate immediately.
+   * Open the Pages panel with progressively different read-only recovery
+   * attempts. Observed live: the config SPA can hang on /config/pages for
+   * minutes (panel never renders) minutes after the identical navigation
+   * rendered in seconds, so identical goto retries are not enough:
+   *   1. openWebsitePages + wait
+   *   2. page.reload() + wait
+   *   3. navigate to the config root, then openWebsitePages + wait
+   * Only PAGES_PANEL_NOT_FOUND advances to the next attempt; execution
+   * stops and other errors propagate immediately. Bounded at 3 attempts.
    */
   private async openPagesPanelWithRetry(websiteId: string): Promise<Page> {
+    const website = this.browser.getWebsite(websiteId);
     for (let attempt = 1; ; attempt += 1) {
-      await this.browser.openWebsitePages(websiteId);
-      const page = await this.browser.getCurrentPage();
       try {
+        currentBrowserExecutionContext()?.checkpoint();
+        if (attempt === 1) {
+          await this.browser.openWebsitePages(websiteId);
+        } else if (attempt === 2) {
+          await this.reloadPagesPanelPage(websiteId, website);
+        } else {
+          // openWebsiteUrl re-checks website identity/origin before
+          // navigating; leaving /config/pages for the config root forces
+          // the SPA to rebuild its routing state on the way back.
+          const configRoot = new URL("/config", website.url).toString();
+          await this.browser.openWebsiteUrl(websiteId, configRoot);
+          await this.browser.openWebsitePages(websiteId);
+        }
+        const page = await this.browser.getCurrentPage();
         await this.waitForPagesPanel(page);
         return page;
       } catch (error) {
         const retryable =
           error instanceof SquarespaceBrowserError &&
           error.code === "PAGES_PANEL_NOT_FOUND";
-        if (!retryable || attempt >= 2) throw error;
+        if (!retryable || attempt >= 3) throw error;
       }
     }
+  }
+
+  /**
+   * Reload the current page in place, but only when it is verifiably on
+   * the selected website's origin; otherwise fall back to a fresh
+   * identity-checked navigation. A reload failure means the panel is
+   * still unavailable, so it surfaces as PAGES_PANEL_NOT_FOUND and the
+   * config-root attempt can still run.
+   */
+  private async reloadPagesPanelPage(
+    websiteId: string,
+    website: WebsiteSummary,
+  ): Promise<void> {
+    const page = await this.browser.getCurrentPage();
+    let onWebsite = false;
+    try {
+      onWebsite = new URL(page.url()).origin === new URL(website.url).origin;
+    } catch {
+      onWebsite = false;
+    }
+    if (!onWebsite) {
+      await this.browser.openWebsitePages(websiteId);
+      return;
+    }
+    const context = currentBrowserExecutionContext();
+    const timeoutCapMs = Math.max(this.timeoutMs, PAGES_PANEL_TIMEOUT_MS);
+    try {
+      await page.reload({
+        waitUntil: "domcontentloaded",
+        timeout: Math.max(
+          1,
+          Math.min(timeoutCapMs, context?.remainingMs ?? timeoutCapMs),
+        ),
+      });
+    } catch (error) {
+      if (error instanceof ExecutionStoppedError) throw error;
+      context?.checkpoint();
+      throw new SquarespaceBrowserError(
+        "PAGES_PANEL_NOT_FOUND",
+        "The Squarespace Pages panel did not finish loading after a page reload. Confirm that the selected website is accessible and retry.",
+        { cause: error },
+      );
+    }
+    context?.checkpoint();
   }
 
   private async waitForPagesPanel(page: Page): Promise<void> {
@@ -1879,11 +1941,63 @@ export class SquarespacePagesService {
       } catch {
         // Unparseable URL (e.g. about:blank); omit location diagnostics.
       }
+      const diagnostics = await this.pagesPanelDiagnostics(page);
       throw new SquarespaceBrowserError(
         "PAGES_PANEL_NOT_FOUND",
-        `The Squarespace Pages panel did not finish loading.${location} Confirm that the selected website is accessible and retry.`,
+        `The Squarespace Pages panel did not finish loading.${location}${diagnostics} Confirm that the selected website is accessible and retry.`,
         { cause: error },
       );
+    }
+  }
+
+  /**
+   * Counts-only snapshot for a Pages-panel timeout: distinguishes "panel
+   * absent" (login redirect / wrong view) from "panel present but group
+   * heading missing" (partial render) and "dialog open" (blocking modal).
+   * No page text and no query strings. Never throws — diagnostics must not
+   * mask the original error.
+   */
+  private async pagesPanelDiagnostics(page: Page): Promise<string> {
+    try {
+      const snapshot = await Promise.race([
+        page.evaluate(() => ({
+          pagesPanelCount: document.querySelectorAll(
+            '[data-test="pages-panel"]',
+          ).length,
+          groupCount: document.querySelectorAll(
+            '[data-test="pages-panel-group"]',
+          ).length,
+          groupHeadingCount: document.querySelectorAll(
+            '[data-test="pages-panel-group"] h2',
+          ).length,
+          dialogCount: document.querySelectorAll('[role="dialog"]').length,
+          readyState: document.readyState,
+        })),
+        // A stuck page must not hang the error path (unref'd so a fast
+        // evaluate does not keep the process alive for the full 5s).
+        new Promise<undefined>((resolve) => {
+          setTimeout(() => resolve(undefined), 5_000).unref?.();
+        }),
+      ]);
+      if (snapshot === null || typeof snapshot !== "object") return "";
+      const counts = [
+        snapshot.pagesPanelCount,
+        snapshot.groupCount,
+        snapshot.groupHeadingCount,
+        snapshot.dialogCount,
+      ];
+      if (
+        counts.some(
+          (count) =>
+            typeof count !== "number" || !Number.isInteger(count) || count < 0,
+        ) ||
+        !["loading", "interactive", "complete"].includes(snapshot.readyState)
+      ) {
+        return "";
+      }
+      return ` Diagnostics: pagesPanelCount=${snapshot.pagesPanelCount} groupCount=${snapshot.groupCount} groupHeadingCount=${snapshot.groupHeadingCount} dialogCount=${snapshot.dialogCount} readyState=${snapshot.readyState}.`;
+    } catch {
+      return "";
     }
   }
 

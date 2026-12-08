@@ -226,6 +226,12 @@ export function deepTextIncludes(value, needle) {
   return JSON.stringify(value ?? "").includes(needle);
 }
 
+/** Terminal line for an aborted run: the full message, not just the code. */
+export function formatAbortLine(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return `❌ aborted — ${message}`;
+}
+
 /** Strip anything secret-shaped before writing the report. */
 export function redact(value) {
   const text = JSON.stringify(value ?? null, (key, val) => {
@@ -252,9 +258,9 @@ export async function runLiveTest(options, deps = {}) {
     outcome: { executed: false, saved: false, published: false, verified: false },
     verdict: "fail",
   };
-  const step = (name, status, detail = {}) => {
+  const step = (name, status, detail = {}, logLine) => {
     report.steps.push({ name, status, at: new Date().toISOString(), ...redact(detail) });
-    log(`${status === "pass" ? "✅" : status === "partial" ? "⚠️" : "❌"} ${name}`);
+    log(logLine ?? `${status === "pass" ? "✅" : status === "partial" ? "⚠️" : "❌"} ${name}`);
   };
 
   let child;
@@ -447,7 +453,7 @@ export async function runLiveTest(options, deps = {}) {
     return report;
   } catch (error) {
     report.error = error.message;
-    step("aborted", "fail", { error: error.message });
+    step("aborted", "fail", { error: error.message }, formatAbortLine(error));
     return report;
   } finally {
     report.finishedAt = new Date().toISOString();

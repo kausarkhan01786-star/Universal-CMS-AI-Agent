@@ -44,25 +44,41 @@ export function logError(
   event: string,
   error?: unknown,
   fields: object = {},
+  options: { message?: string } = {},
 ): void {
-  let errorDetails: { name: string; code?: string } | undefined;
-  if (error !== undefined) {
+  // A message is logged only when the caller explicitly opts in with one it
+  // has already classified as safe (our own hand-written domain errors).
+  // Arbitrary error messages are never logged: they can carry credentials
+  // or page content. The SAFE_FIELDS string filter cannot be reused here —
+  // it would drop every real sentence (<=80 chars, [a-z0-9_.-] only).
+  const message = sanitizeMessage(options.message);
+  let errorDetails:
+    | { name: string; code?: string; message?: string }
+    | undefined;
+  if (error !== undefined || message !== undefined) {
     const code = getErrorCode(error);
     errorDetails = {
       name: error instanceof Error && SAFE_ERROR_NAMES.has(error.name)
         ? error.name
         : "UnknownError",
       ...(code === undefined ? {} : { code }),
+      ...(message === undefined ? {} : { message }),
     };
   }
   writeDiagnostic("error", event, fields, errorDetails);
+}
+
+function sanitizeMessage(message: string | undefined): string | undefined {
+  if (typeof message !== "string") return undefined;
+  const cleaned = message.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  return cleaned === "" ? undefined : cleaned.slice(0, 500);
 }
 
 function writeDiagnostic(
   level: "info" | "error",
   event: string,
   fields: object,
-  error?: { name: string; code?: string },
+  error?: { name: string; code?: string; message?: string },
 ): void {
   const record = {
     level,

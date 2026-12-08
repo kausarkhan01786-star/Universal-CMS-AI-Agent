@@ -3,8 +3,8 @@ import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
 import test from "node:test";
 import {
-  McpStdioClient, findObjectArray, normalizeSite, parseArgs, redact,
-  unwrapToolResult,
+  McpStdioClient, findObjectArray, formatAbortLine, normalizeSite, parseArgs,
+  redact, unwrapToolResult,
 } from "./live-test.mjs";
 
 function fakeServer(handler) {
@@ -102,4 +102,14 @@ test("findObjectArray and redact keep reports scoped and secret-free", () => {
   assert.equal(cleaned.password, "[redacted]");
   assert.equal(cleaned.nested.api_key, "[redacted]");
   assert.equal(cleaned.nested.keep, 1);
+});
+
+test("formatAbortLine prints the full error message, not just the code", () => {
+  assert.equal(
+    formatAbortLine(new Error(
+      "inspect_page_sections failed — PAGES_PANEL_NOT_FOUND: panel missing. Diagnostics: pagesPanelCount=0",
+    )),
+    "❌ aborted — inspect_page_sections failed — PAGES_PANEL_NOT_FOUND: panel missing. Diagnostics: pagesPanelCount=0",
+  );
+  assert.equal(formatAbortLine("plain failure"), "❌ aborted — plain failure");
 });
