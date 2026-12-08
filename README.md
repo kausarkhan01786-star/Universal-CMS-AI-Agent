@@ -1,9 +1,9 @@
 
 # Universal CMS AI Agent
 
-One AI Agent. Multiple CMS Platforms. Complete Website Building.
+One AI Agent. Multiple CMS Platforms. Complete Website Building. *(Vision — see current state below.)*
 
-An AI-powered, multi-CMS website automation platform designed to analyze website references, plan designs, build and edit CMS content, and perform responsive visual QA.
+An AI-powered website automation platform being built toward multi-CMS support: analyze website references, plan designs, build and edit CMS content, and perform responsive visual QA. **Today only a partial Squarespace integration exists, and no capability has been live-verified against a real Squarespace account yet.** See [docs/capability-matrix.md](docs/capability-matrix.md) for the truthful per-operation status and [docs/live-test-plan.md](docs/live-test-plan.md) for the pending live validation.
 
 > **Previously known as: Squarespace MCP Server**
 
@@ -11,7 +11,7 @@ An AI-powered, multi-CMS website automation platform designed to analyze website
 
 ## Project Vision
 
-**Universal CMS AI Agent** is built to provide seamless automation across multiple CMS platforms. The platform is architected for extensibility, with the long-term goal of supporting Squarespace, WordPress, Wix, and other major website builders in a unified workflow. **Currently, Squarespace is the first and only fully implemented integration.** WordPress and Wix adapters are planned, but not yet developed or available.
+**Universal CMS AI Agent** is being built to provide automation across multiple CMS platforms. The platform is architected for extensibility, with the long-term goal of supporting Squarespace, WordPress, Wix, and other major website builders in a unified workflow. **Currently, Squarespace is the first and only adapter, and it is partially implemented** (connection lifecycle, discovery/inspection, and approval-bound text-section editing; most mutations, settings execution, publishing, and commerce writes are unsupported). WordPress and Wix adapters are planned, but not yet developed or available.
 
 ---
 
@@ -355,11 +355,14 @@ The settings tools therefore return an explicit error rather than inventing
 site-wide values. Rendered typography, section colors, and semantic button
 styles are available separately with their scope clearly marked. The observed
 page preview toolbar exposed `Edit` and `Toggle Site Styles editing`. The
-`add_text_section` workflow uses the verified **Add a Section** / **Add Blank**,
-**Add Block** / **Text**, **Write**, **Edit Section** / **Colors** / **Aa Light
-1**, and **Text Color** / **Custom** / **Hex** controls. It is restricted to the
-Kausar Mia site and Home page. All other section/block mutations remain
-unavailable.
+`add_text_section` workflow uses the previously observed **Add a Section** /
+**Add Blank**, **Add Block** / **Text**, **Write**, **Edit Section** /
+**Colors** / **Aa Light 1**, and **Text Color** / **Custom** / **Hex**
+controls (historical UI observation, not live verification of the current
+code). It targets any page on the selected connection, guarded by a verified
+backup snapshot and connection-bound approval. Other section/block mutations
+remain unavailable except the workflow text-block operations listed in
+[docs/capability-matrix.md](docs/capability-matrix.md).
 
 Squarespace Save has not been verified to preserve a draft on a published page.
 Consequently, `add_text_section` requests a trusted interactive approval through
