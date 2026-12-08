@@ -2,7 +2,12 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { EditPlanExecutionService } from "../execution/edit-plan-execution.service.js";
 import { clientBriefSchema } from "../workflow/workflow-types.js";
-import { outputSchema, runTool } from "./tool-helpers.js";
+import { outputSchema, runTool as executeTool } from "./tool-helpers.js";
+import {
+  LEGACY_UNBOUND_NOTE,
+  type BoundConnectionRunner,
+} from "./connection-bound.js";
+
 
 const pagePurposeSchema = z.enum([
   "homepage", "about", "services", "portfolio", "projects", "blog", "contact",
@@ -89,11 +94,19 @@ export const executeEditPlanInputSchema = z.object({
 export function registerEditPlanExecutionTools(
   server: McpServer,
   execution: EditPlanExecutionService,
+  guard?: BoundConnectionRunner,
 ): void {
+  const runTool = (toolName: string, action: () => Promise<unknown>) =>
+    executeTool(toolName, async () => {
+      guard?.assertLegacyToolAllowed(toolName);
+      return action();
+    });
   server.registerTool(
     "execute_edit_plan",
     {
-      description: "Execute a generated edit plan through the existing Squarespace workflow, page backup, Save verification, and explicit human approval. Only native text section/block operations are connected; unsupported steps fail closed. Publish is never performed.",
+      description:
+        "Execute a generated edit plan through the existing Squarespace workflow, page backup, Save verification, and explicit human approval. Only native text section/block operations are connected; unsupported steps fail closed. Publish is never performed. " +
+        LEGACY_UNBOUND_NOTE,
       inputSchema: executeEditPlanInputSchema,
       outputSchema,
       annotations: {

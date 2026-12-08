@@ -19,6 +19,8 @@ import { generateEditPlan, generateCapabilityReport } from "./edit-plan-generato
 export interface WebsiteUnderstandingServiceOptions {
   reconnaissance: WebsiteReconnaissanceService;
   cache: WebsiteMapCache;
+  /** Connection scope for cache reads; prevents cross-account map reuse. */
+  cacheScope?: string;
 }
 
 export class WebsiteUnderstandingService {
@@ -34,7 +36,7 @@ export class WebsiteUnderstandingService {
   }
 
   async getCachedUnderstanding(websiteId: string): Promise<WebsiteUnderstanding | null> {
-    const cached = this.options.cache.get(websiteId);
+    const cached = this.options.cache.get(websiteId, this.options.cacheScope);
     if (!cached) return null;
     return buildWebsiteUnderstanding(cached.map);
   }
@@ -75,7 +77,7 @@ export class WebsiteUnderstandingService {
   }
 
   async getCapabilityReport(websiteId: string): Promise<CapabilityReport | null> {
-    const cached = this.options.cache.get(websiteId);
+    const cached = this.options.cache.get(websiteId, this.options.cacheScope);
     if (!cached) return null;
 
     const understanding = buildWebsiteUnderstanding(cached.map);
@@ -83,6 +85,6 @@ export class WebsiteUnderstandingService {
   }
 
   invalidateCache(websiteId: string): void {
-    this.options.cache.invalidate(websiteId);
+    this.options.cache.invalidate(websiteId, this.options.cacheScope);
   }
 }

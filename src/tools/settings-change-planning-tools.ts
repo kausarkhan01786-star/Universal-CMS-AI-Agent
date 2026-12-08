@@ -11,6 +11,11 @@ import {
   readOnlyAnnotations,
   runTool as executeTool,
 } from "./tool-helpers.js";
+import {
+  LEGACY_UNBOUND_NOTE,
+  type BoundConnectionRunner,
+} from "./connection-bound.js";
+
 
 const plannedValueSchema: z.ZodType<PlannedValue> = z.lazy(() =>
   z.union([
@@ -58,14 +63,24 @@ export function registerSettingsChangePlanningTools(
   server: McpServer,
   planner: SettingsChangePlanner,
   browserOperationLock: BrowserOperationLock,
+  guard?: BoundConnectionRunner,
 ): void {
+  // Settings planning reads inspection evidence from the legacy browser
+  // and caches plans in-process; not connection-bound until Milestone 4.
   const runTool = (toolName: string, action: () => Promise<unknown>) =>
-    executeTool(toolName, action, browserOperationLock);
+    executeTool(
+      toolName,
+      async () => {
+        guard?.assertLegacyToolAllowed(toolName);
+        return action();
+      },
+      browserOperationLock,
+    );
 
   server.registerTool(
     "analyze_settings_change_request",
     {
-      description: "Analyze a natural-language settings request and return a read-only, dry-run plan. This tool cannot apply changes.",
+      description: "Analyze a natural-language settings request and return a read-only, dry-run plan. This tool cannot apply changes. " + LEGACY_UNBOUND_NOTE,
       inputSchema: analyzeInput,
       outputSchema,
       annotations: readOnlyAnnotations,
@@ -83,7 +98,7 @@ export function registerSettingsChangePlanningTools(
   server.registerTool(
     "preview_settings_changes",
     {
-      description: "Preview explicitly structured settings changes against current read-only inspection evidence. This tool cannot apply changes.",
+      description: "Preview explicitly structured settings changes against current read-only inspection evidence. This tool cannot apply changes. " + LEGACY_UNBOUND_NOTE,
       inputSchema: previewInput,
       outputSchema,
       annotations: readOnlyAnnotations,
@@ -108,7 +123,7 @@ export function registerSettingsChangePlanningTools(
   server.registerTool(
     "get_settings_change_plan",
     {
-      description: "Retrieve a previously generated dry-run settings change plan from this process.",
+      description: "Retrieve a previously generated dry-run settings change plan from this process. " + LEGACY_UNBOUND_NOTE,
       inputSchema: getPlanInput,
       outputSchema,
       annotations: readOnlyAnnotations,

@@ -24,8 +24,15 @@ export interface ReconnaissanceDependencies {
 }
 
 export class WebsiteReconnaissanceService {
-  readonly cache = new WebsiteMapCache();
-  constructor(private readonly deps: ReconnaissanceDependencies) {}
+  readonly cache: WebsiteMapCache;
+  constructor(
+    private readonly deps: ReconnaissanceDependencies,
+    options: { cache?: WebsiteMapCache; cacheScope?: string } = {},
+  ) {
+    this.cache = options.cache ?? new WebsiteMapCache();
+    this.cacheScope = options.cacheScope;
+  }
+  private readonly cacheScope: string | undefined;
 
   async inspectWebsite(input: ReconnaissanceInput): Promise<ReconnaissanceResult> {
     const startedAt = Date.now();
@@ -122,7 +129,7 @@ export class WebsiteReconnaissanceService {
       confidence,
     };
 
-    this.cache.set(input.websiteId, map);
+    this.cache.set(input.websiteId, map, this.cacheScope);
 
 
     return {

@@ -11,14 +11,45 @@ import { WebsiteWorkflowService } from "../workflow/website-workflow.service.js"
 import {
   outputSchema,
   readOnlyAnnotations,
-  runTool,
+  runTool as executeTool,
 } from "./tool-helpers.js";
+import {
+  LEGACY_UNBOUND_NOTE,
+  type BoundConnectionRunner,
+} from "./connection-bound.js";
+
+
+const LEGACY_GUARDED_WORKFLOW_TOOLS = new Set([
+  "plan_website_workflow",
+  "approve_workflow_tasks",
+  "execute_website_workflow",
+]);
 
 export function registerWorkflowTools(
   server: McpServer,
   workflow: WebsiteWorkflowService,
   browserOperationLock: BrowserOperationLock,
+  guard?: BoundConnectionRunner,
 ): void {
+  // Workflow planning/approval/execution still run on the legacy browser
+  // until Milestone 4; refuse them while another connection is selected.
+  // Status/QA/cancel stay available so in-flight work can always be
+  // inspected and stopped.
+  const runTool = (
+    toolName: string,
+    action: () => Promise<unknown>,
+    lock?: BrowserOperationLock,
+  ) =>
+    executeTool(
+      toolName,
+      async () => {
+        if (LEGACY_GUARDED_WORKFLOW_TOOLS.has(toolName)) {
+          guard?.assertLegacyToolAllowed(toolName);
+        }
+        return action();
+      },
+      lock,
+    );
   server.registerTool(
     "analyze_client_requirements",
     {
@@ -35,7 +66,7 @@ export function registerWorkflowTools(
   server.registerTool(
     "plan_website_workflow",
     {
-      description: "Verify the selected CMS website and plan ordered actions against declared adapter capabilities. Unsupported tasks are clearly marked; planning makes no website changes.",
+      description: "Verify the selected CMS website and plan ordered actions against declared adapter capabilities. Unsupported tasks are clearly marked; planning makes no website changes. " + LEGACY_UNBOUND_NOTE,
       inputSchema: planWebsiteWorkflowInputSchema,
       outputSchema,
       annotations: readOnlyAnnotations,
@@ -51,7 +82,7 @@ export function registerWorkflowTools(
   server.registerTool(
     "approve_workflow_tasks",
     {
-      description: "Request one trusted task-scope authorization for the selected operations in the immutable workflow plan. The server binds that authorization to the exact site, plan, targets, proposed changes, and permitted operation scopes.",
+      description: "Request one trusted task-scope authorization for the selected operations in the immutable workflow plan. The server binds that authorization to the exact site, plan, targets, proposed changes, and permitted operation scopes. " + LEGACY_UNBOUND_NOTE,
       inputSchema: approveWorkflowTasksInputSchema,
       outputSchema,
       annotations: {
@@ -69,7 +100,7 @@ export function registerWorkflowTools(
   server.registerTool(
     "execute_website_workflow",
     {
-      description: "Execute tasks covered by the active bounded workflow authorization serially within the requested deadline and browser-action budget. Routine Save is included when listed in scope; Publish is never inferred.",
+      description: "Execute tasks covered by the active bounded workflow authorization serially within the requested deadline and browser-action budget. Routine Save is included when listed in scope; Publish is never inferred. " + LEGACY_UNBOUND_NOTE,
       inputSchema: executeWorkflowInputSchema,
       outputSchema,
       annotations: {

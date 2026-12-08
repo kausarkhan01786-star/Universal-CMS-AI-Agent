@@ -4,9 +4,11 @@ import { ConnectionRegistry } from "../../connections/connection-registry.js";
 import {
   ConnectionRegistryError,
   type CmsConnectionAdapter,
+  type ConnectionContext,
   type ConnectionId,
   type ConnectionValidation,
 } from "../../connections/connection-types.js";
+import type { SquarespaceBrowserService } from "../../browser/squarespace-browser.service.js";
 import {
   canonicalProfileDigest,
   JsonLegacyProfileBindingStore,
@@ -122,5 +124,30 @@ export class SquarespaceConnectionAdapter implements CmsConnectionAdapter {
 
   async disconnect(connectionId: ConnectionId): Promise<void> {
     await this.options.runtimeManager.closeConnection(connectionId);
+  }
+
+  /**
+   * Runs an operation against the isolated browser runtime that belongs to
+   * the immutable connection context. The context is asserted current
+   * before and after the operation by the runtime manager, under that
+   * connection's operation lock. This is the only supported path for
+   * connection-bound discovery/inspection work.
+   */
+  async runBound<T>(
+    context: ConnectionContext,
+    assertContextCurrent: (context: ConnectionContext) => Promise<void>,
+    operation: (browser: SquarespaceBrowserService, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    if (context.cms !== this.cms) {
+      throw new ConnectionRegistryError(
+        "CONNECTION_CONTEXT_MISMATCH",
+        "The selected connection does not belong to the Squarespace adapter.",
+      );
+    }
+    return this.options.runtimeManager.withContext(
+      context,
+      assertContextCurrent,
+      operation,
+    );
   }
 }

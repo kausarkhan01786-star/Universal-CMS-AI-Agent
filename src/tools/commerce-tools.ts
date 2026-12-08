@@ -1,6 +1,15 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { outputSchema, readOnlyAnnotations, runTool } from "./tool-helpers.js";
+import {
+  outputSchema,
+  readOnlyAnnotations,
+  runTool as executeTool,
+} from "./tool-helpers.js";
+import {
+  LEGACY_UNBOUND_NOTE,
+  type BoundConnectionRunner,
+} from "./connection-bound.js";
+
 import { SquarespaceCommerceService } from "../commerce/squarespace-commerce.service.js";
 import type { BrowserOperationLock } from "../browser/browser-operation-lock.js";
 
@@ -21,7 +30,24 @@ export function registerCommerceTools(
   server: McpServer,
   commerce: SquarespaceCommerceService,
   browserOperationLock: BrowserOperationLock,
+  guard?: BoundConnectionRunner,
 ): void {
+  // Commerce reads use the environment-configured API site, not a
+  // connection runtime, so they stay legacy/unbound in Milestone 3 and
+  // are refused while a non-legacy connection is selected.
+  const runTool = (
+    toolName: string,
+    action: () => Promise<unknown>,
+    lock?: BrowserOperationLock,
+  ) =>
+    executeTool(
+      toolName,
+      async () => {
+        guard?.assertLegacyToolAllowed(toolName);
+        return action();
+      },
+      lock,
+    );
   server.registerTool(
     "get_commerce_capabilities",
     {
@@ -30,12 +56,12 @@ export function registerCommerceTools(
       outputSchema,
       annotations: readOnlyAnnotations,
     },
-    async () => runTool("get_commerce_capabilities", async () => commerce.getCapabilities()),
+    async () => executeTool("get_commerce_capabilities", async () => commerce.getCapabilities()),
   );
   server.registerTool(
     "list_products",
     {
-      description: "List products from the verified Squarespace site using the official read-only Commerce API.",
+      description: "List products from the verified Squarespace site using the official read-only Commerce API. " + LEGACY_UNBOUND_NOTE,
       inputSchema: listSchema,
       outputSchema,
       annotations: readOnlyAnnotations,
@@ -46,7 +72,7 @@ export function registerCommerceTools(
   server.registerTool(
     "get_product_details",
     {
-      description: "Retrieve one product, including its variants and images, from the verified Squarespace site.",
+      description: "Retrieve one product, including its variants and images, from the verified Squarespace site. " + LEGACY_UNBOUND_NOTE,
       inputSchema: productDetailsSchema,
       outputSchema,
       annotations: readOnlyAnnotations,
@@ -60,7 +86,7 @@ export function registerCommerceTools(
   server.registerTool(
     "list_inventory",
     {
-      description: "Read inventory by product variant from the verified Squarespace site.",
+      description: "Read inventory by product variant from the verified Squarespace site. " + LEGACY_UNBOUND_NOTE,
       inputSchema: listSchema,
       outputSchema,
       annotations: readOnlyAnnotations,
@@ -71,7 +97,7 @@ export function registerCommerceTools(
   server.registerTool(
     "list_orders",
     {
-      description: "List orders and fulfillment status from the verified Squarespace site. Customer names, addresses, contact details, tracking numbers, and notes are omitted.",
+      description: "List orders and fulfillment status from the verified Squarespace site. Customer names, addresses, contact details, tracking numbers, and notes are omitted. " + LEGACY_UNBOUND_NOTE,
       inputSchema: listSchema,
       outputSchema,
       annotations: readOnlyAnnotations,
@@ -82,7 +108,7 @@ export function registerCommerceTools(
   server.registerTool(
     "list_discounts",
     {
-      description: "List Squarespace discount records without creating, changing, or activating discounts.",
+      description: "List Squarespace discount records without creating, changing, or activating discounts. " + LEGACY_UNBOUND_NOTE,
       inputSchema: discountsSchema,
       outputSchema,
       annotations: readOnlyAnnotations,

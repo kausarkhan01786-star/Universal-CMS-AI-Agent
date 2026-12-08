@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import {
   assertAllowedSquarespaceUrl,
@@ -33,16 +33,20 @@ test("removes query strings and fragments before exposing URLs", () => {
 });
 
 test("rejects project-local browser profiles", () => {
-  assert.throws(() => resolveProfileDirectory("browser-profile", "C:\\workspace\\project"), {
+  // Platform-native absolute paths: hardcoded Windows paths are relative
+  // on POSIX and do not exercise the project-local check there.
+  const projectDirectory = resolve("workspace", "project");
+  const outsideProfile = resolve("user-data", "squarespace-profile");
+  assert.throws(() => resolveProfileDirectory("browser-profile", projectDirectory), {
     code: "PROFILE_DIRECTORY_UNSAFE",
   });
   assert.throws(
-    () => resolveProfileDirectory("C:\\workspace\\project\\browser-profile", "C:\\workspace\\project"),
+    () => resolveProfileDirectory(join(projectDirectory, "browser-profile"), projectDirectory),
     { code: "PROFILE_DIRECTORY_UNSAFE" },
   );
   assert.equal(
-    resolveProfileDirectory("C:\\Users\\user\\AppData\\Local\\squarespace-profile", "C:\\workspace\\project"),
-    "C:\\Users\\user\\AppData\\Local\\squarespace-profile",
+    resolveProfileDirectory(outsideProfile, projectDirectory),
+    outsideProfile,
   );
 });
 

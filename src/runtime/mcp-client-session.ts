@@ -25,7 +25,13 @@ import { registerEditPlanExecutionTools } from "../tools/edit-plan-execution-too
 import { registerHeroTools } from "../tools/hero-tools.js";
 import { registerNavigationSeoSettingsTools } from "../tools/navigation-seo-settings-tools.js";
 import { registerPagesTools } from "../tools/pages-tools.js";
-import { registerReconnaissanceTools } from "../tools/reconnaissance-tools.js";
+import {
+  makeReconnaissanceService,
+  registerReconnaissanceTools,
+} from "../tools/reconnaissance-tools.js";
+import { ConnectionBoundRunner } from "../tools/connection-bound.js";
+import { WebsiteMapCache } from "../reconnaissance/website-map-cache.js";
+import { WebsiteUnderstandingService } from "../understanding/website-understanding.service.js";
 import { registerSettingsChangePlanningTools } from "../tools/settings-change-planning-tools.js";
 import { registerSettingsExecutionTools } from "../tools/settings-execution-tools.js";
 import { registerUnderstandingTools } from "../tools/understanding-tools.js";
@@ -33,7 +39,6 @@ import { registerWorkflowTools } from "../tools/workflow-tools.js";
 import { SquarespaceWorkflowAdapter } from "../workflow/squarespace-workflow.adapter.js";
 import { WebsiteWorkflowService } from "../workflow/website-workflow.service.js";
 import { WebsiteReconnaissanceService } from "../reconnaissance/website-reconnaissance.service.js";
-import { WebsiteUnderstandingService } from "../understanding/website-understanding.service.js";
 import { SquarespaceConnectionAdapter } from "../adapters/squarespace/squarespace-connection.adapter.js";
 import { registerConnectionTools } from "../tools/connection-tools.js";
 import {
@@ -145,19 +150,122 @@ export class McpClientSession {
 
     const editPlanExecution = new EditPlanExecutionService(this.workflow, lock);
 
-    // Register all 10 production tool groups onto this session's McpServer
-    registerPagesTools(this.server, pages, backups, lock);
-    registerReconnaissanceTools(this.server, browser, pages, design, lock);
-    registerDesignTools(this.server, design, lock);
-    registerContentTools(this.server, content, lock);
-    registerCommerceTools(this.server, commerce, lock);
-    registerNavigationSeoSettingsTools(this.server, navigationSeoSettings, lock);
-    registerSettingsChangePlanningTools(this.server, settingsChangePlanner, lock);
+    // Milestone 3: discovery/inspection tools are connection-bound when a
+    // connection adapter is present. Each bound call resolves an immutable
+    // ConnectionContext (explicit id > session selection > unique
+    // connected, else fail closed) and runs on that connection's isolated
+    // browser runtime. Mutation/unbound tools receive the same runner as
+    // a guard: they are refused while a non-legacy connection is selected
+    // instead of silently acting on the legacy account.
+    const boundRunner = options.squarespaceConnectionAdapter
+      ? new ConnectionBoundRunner(
+          this.connectionRegistry,
+          this.connectionSelection,
+          options.squarespaceConnectionAdapter,
+        )
+      : undefined;
+    const websiteMapCache = new WebsiteMapCache();
+    const makePages = (boundBrowser: SquarespaceBrowserService) =>
+      new SquarespacePagesService(boundBrowser, this.mutationApproval);
+    const makeDesign = (boundBrowser: SquarespaceBrowserService) =>
+      new SquarespaceDesignService(boundBrowser, makePages(boundBrowser));
+    const makeReconnaissance = (
+      boundBrowser: SquarespaceBrowserService,
+      connectionId: string,
+    ) =>
+      makeReconnaissanceService(
+        boundBrowser,
+        makePages(boundBrowser),
+        makeDesign(boundBrowser),
+        websiteMapCache,
+        connectionId,
+      );
+
+    // Register all production tool groups onto this session's McpServer
+    registerPagesTools(
+      this.server,
+      pages,
+      backups,
+      lock,
+      boundRunner
+        ? {
+            runner: boundRunner,
+            makePages,
+            makeBackups: (boundBrowser, boundPages) =>
+              new PageBackupService(boundPages, boundBrowser),
+          }
+        : undefined,
+    );
+    registerReconnaissanceTools(
+      this.server,
+      browser,
+      pages,
+      design,
+      lock,
+      boundRunner
+        ? { runner: boundRunner, cache: websiteMapCache, makeReconnaissance }
+        : undefined,
+    );
+    registerDesignTools(
+      this.server,
+      design,
+      lock,
+      boundRunner ? { runner: boundRunner, makeDesign } : undefined,
+    );
+    registerContentTools(this.server, content, lock, boundRunner);
+    registerCommerceTools(this.server, commerce, lock, boundRunner);
+    registerNavigationSeoSettingsTools(
+      this.server,
+      navigationSeoSettings,
+      lock,
+      boundRunner
+        ? {
+            runner: boundRunner,
+            makeInspection: (boundBrowser) =>
+              new SquarespaceNavigationSeoSettingsService(
+                boundBrowser,
+                makePages(boundBrowser),
+              ),
+          }
+        : undefined,
+    );
+    registerSettingsChangePlanningTools(
+      this.server,
+      settingsChangePlanner,
+      lock,
+      boundRunner,
+    );
     registerSettingsExecutionTools(this.server, settingsExecution, lock);
-    registerWorkflowTools(this.server, this.workflow, lock);
-    registerEditPlanExecutionTools(this.server, editPlanExecution);
+    registerWorkflowTools(this.server, this.workflow, lock, boundRunner);
+    registerEditPlanExecutionTools(this.server, editPlanExecution, boundRunner);
     registerHeroTools(this.server);
-    registerUnderstandingTools(this.server, browser, pages, design, lock);
+    registerUnderstandingTools(
+      this.server,
+      browser,
+      pages,
+      design,
+      lock,
+      boundRunner
+        ? {
+            runner: boundRunner,
+            makeUnderstanding: (boundBrowser, connectionId) =>
+              new WebsiteUnderstandingService({
+                reconnaissance: makeReconnaissance(boundBrowser, connectionId),
+                cache: websiteMapCache,
+                cacheScope: connectionId,
+              }),
+            cachedUnderstanding: (connectionId) =>
+              new WebsiteUnderstandingService({
+                // Cache-only paths never call reconnaissance; the legacy
+                // service is only a placeholder while cache reads are
+                // scoped to the resolved connection.
+                reconnaissance: makeReconnaissanceService(browser, pages, design),
+                cache: websiteMapCache,
+                cacheScope: connectionId,
+              }),
+          }
+        : undefined,
+    );
     if (options.squarespaceConnectionAdapter) {
       registerConnectionTools(
         this.server,

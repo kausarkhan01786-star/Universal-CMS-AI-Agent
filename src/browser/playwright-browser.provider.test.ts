@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import test from "node:test";
 import { SquarespaceBrowserError } from "./browser-errors.js";
 import { UnsupportedBrowserProvider } from "./playwright-browser.provider.js";
@@ -35,7 +36,9 @@ function createProvider() {
     }),
     captureScreenshot: async (fileName?: string) => {
       calls.push(`screenshot:${fileName ?? ""}`);
-      return "C:\\private\\profile\\screenshots\\page.png";
+      // Platform-native separators: basename() does not split backslashes
+      // on POSIX, and real screenshot paths use native separators.
+      return join("private", "profile", "screenshots", "page.png");
     },
     openWebsiteUrl: async (_websiteId: string, destination: string) => {
       calls.push(`navigate:${destination}`);
