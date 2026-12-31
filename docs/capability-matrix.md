@@ -35,11 +35,11 @@ code wins and the discrepancy is listed at the end.
 | `website.pages` | update | Unsupported (`NOT_IMPLEMENTED`) | — | unavailable | — | — | No | — |
 | `website.pages` | delete | Unsupported (`NOT_IMPLEMENTED`) | — | unavailable | — | — | No | No verified MCP operation is registered. |
 | `website.content` | read | Conditional (implemented + fixture/unit-tested; not live-verified) (`IMPLEMENTED_AND_TESTED`) | Browser | never | `inspect_page_sections`, `list_content_blocks`, `inspect_content_block` | verify selected website and inspect returned data | No | Rendered text and block identifiers are partial views of stored content. |
-| `website.content` | create | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | tool `add_text_section`; workflow action `add_text_block` | exact inspected page and section IDs; native Text Block ID returned by editor; verified Save confirmation and fresh page inspection | No | Native editor selectors have fixture coverage only and have not been verified against a live Squarespace account. |
+| `website.content` | create | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | tools `add_text_section`, `execute_design_section`; workflow action `add_text_block` | exact inspected page and section IDs; native Text Block ID returned by editor; verified Save confirmation and fresh page inspection | No | Native editor selectors have fixture coverage only and have not been verified against a live Squarespace account. `execute_design_section` builds ONE blueprint section as plain Text Blocks (heading words + text) in a new bottom section; heading styling and button blocks are unsupported remainder, never faked. |
 | `website.content` | update | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | workflow action `edit_text_block` (no MCP tool) | exact inspected native Text Block ID; verified Save confirmation and fresh page inspection | No | Only native Text Blocks with stable observed IDs are supported; live Squarespace editor behavior remains unverified. |
 | `website.content` | delete | Unsupported (`NOT_IMPLEMENTED`) | — | unavailable | — | — | No | — |
 | `editor.sections` | read | Conditional (implemented + fixture/unit-tested; not live-verified) (`IMPLEMENTED_AND_TESTED`) | Browser | never | `list_page_sections`, `inspect_section`, `inspect_section_settings` | verify selected website and inspect returned data | No | — |
-| `editor.sections` | create | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | tool `add_text_section`; workflow action `add_text_block` | exact inspected section ID; native Text Block insertion; Save confirmation and fresh section inspection | No | Only Text Block insertion into an existing identified section is supported; creating or reordering sections is not part of this operation. |
+| `editor.sections` | create | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | tools `add_text_section`, `execute_design_section`; workflow action `add_text_block` | exact inspected section ID; native Text Block insertion; Save confirmation and fresh section inspection | No | Only a new BOTTOM section carrying plain Text Blocks can be created (fixed white theme); section position/reorder, heading styling, and button blocks are unsupported. |
 | `editor.sections` | update | Conditional (implemented, unverified) (`IMPLEMENTED_BUT_UNVERIFIED`) | Browser | required | workflow action `edit_text_block` (no MCP tool) | exact inspected section and native Text Block IDs; Save confirmation and fresh section inspection | No | The supported editor selectors have fixture coverage but no live Squarespace validation. |
 | `editor.sections` | delete | Unsupported (`NOT_IMPLEMENTED`) | — | unavailable | — | — | No | No verified MCP operation is registered. |
 | `design.custom_css` | read | Unsupported (`NOT_IMPLEMENTED`) | — | unavailable | — | — | No | No verified MCP operation is registered. |
@@ -150,7 +150,7 @@ there is no standalone MCP tool with those names.
 | `seo.management` | read | `inspect_page_seo` | Conditional (implemented + fixture/unit-tested; not live-verified) (`IMPLEMENTED_AND_TESTED`) | yes | `inspect_page_seo` | not required | seo_inspection | not_live_verified | — |
 | `navigation.management` | update | `manage_navigation` | Unsupported (`UNSUPPORTED_OR_RESTRICTED`) | no | — | not required | none | not_applicable | Navigation mutations are not connected to a verified workflow operation. |
 
-## MCP tool inventory (81 registered tools)
+## MCP tool inventory (82 registered tools)
 
 Connection binding below is what the code does when the production session
 wiring supplies a connection adapter. Without an adapter (legacy/direct
@@ -166,14 +166,14 @@ result shape.
 | Navigation/SEO/settings inspection (18) | `inspect_settings_category`, `list_main_navigation`, `list_footer_navigation`, `inspect_navigation_item`, `inspect_navigation_links`, `inspect_page_seo`, `get_page_meta_title`, `get_page_meta_description`, `inspect_page_slug`, `inspect_social_sharing_settings`, `inspect_page_indexing_settings`, `inspect_website_settings`, `inspect_domain_settings`, `inspect_site_information`, `inspect_favicon`, `inspect_social_links`, `inspect_language_settings`, `inspect_timezone_settings` | Yes | Never (read-only; sensitive/masked values excluded or redacted) | No |
 | Reconnaissance (2) | `inspect_entire_website`, `get_website_map` | Yes (cached website map is connection-scoped) | Never (read-only) | No |
 | Understanding/planning (4) | `understand_website`, `select_target`, `generate_edit_plan`, `get_capability_report` | Yes (reads the selected connection's cached map) | Never (planning only) | No |
-| Content mutation (1) | `add_text_section` | Yes | Required: trusted MCP elicitation approval bound to connection/site/page/text/colors; snapshot verified before Save; never clicks Publish | No |
+| Content mutation (2) | `add_text_section`, `execute_design_section` | Yes | Required: trusted MCP elicitation approval bound to connection/site/page and exact payload (for `execute_design_section` also blueprint hash + section + remainder); snapshot created and verified before editor mutation; Save verified by re-inspection; never clicks Publish | No |
 | Edit-plan execution (1) | `execute_edit_plan` | Yes | Required (human approval inside the workflow) | No |
 | Workflow (8) | `analyze_client_requirements`, `plan_website_workflow`, `approve_workflow_tasks`, `execute_website_workflow`, `cancel_website_workflow`, `get_workflow_status`, `get_workflow_qa_report`, `list_workflow_adapters` | Yes for plan/approve/execute; status/QA/cancel intentionally usable regardless of selection so running work can be inspected/stopped | Required for approve/execute (task-scope authorization bound to site and connection) | No |
 | Settings planning (3) | `analyze_settings_change_request`, `preview_settings_changes`, `get_settings_change_plan` | Yes (dry-run only) | Never (cannot apply changes) | No |
 | Settings execution status (1) | `get_settings_execution_status` | n/a (read-only report) | n/a — settings mutation execution is **disabled** in code ("Atomic provider execution is not integrated") | n/a |
 | Commerce reads (6) | `get_commerce_capabilities`, `list_products`, `get_product_details`, `list_inventory`, `list_orders`, `list_discounts` | **No — legacy/env-configured**: uses `SQUARESPACE_API_KEY` + `SQUARESPACE_SITE_ID` from the process environment, not the selected connection; refused while a non-legacy connection is selected | Never (read-only API) | No |
 | Hero planning (2) | `plan_squarespace_hero`, `plan_squarespace_hero_operator` | n/a (planning only, no browser/account access) | Never | n/a |
-| Design-build planning (1) | `plan_design_build` | Yes (validates a Page Blueprint, then inspects the target page read-only on the selected connection; result carries connectionId and cms) | Never for planning (read-only; any later build step needs approval bound to connection/site/page/blueprint hash) | No |
+| Design-build planning + execution (2) | `plan_design_build`, `execute_design_section` | Yes (result carries connectionId and cms) | Never for planning (read-only); required for execution (approval bound to connection/site/page/blueprint hash/section/exact texts/remainder, snapshot-first, Save verified, never Publish) | No |
 | Diagnostic (1) | `test_human_approval_prompt` | n/a (host elicitation diagnostic; issues no approval) | n/a | n/a |
 
 `plan_design_build` (design-build Phase 1, 2026-12-31; see
@@ -181,14 +181,28 @@ result shape.
 validates a Page Blueprint (strict schema, secret rejection), inspects the
 target page read-only, and returns an ordered plan with per-item
 supported/partial/unsupported assessment, gaps/remainder, supported-share
-forecast, and the blueprint hash. It mutates nothing and there is no
-design-build execution tool yet. Its assessment is honest against this
-matrix: only plain text placement (`add_text_section`, workflow
-`add_text_block`) is supported; heading/button/image/gallery/spacer/
-divider/code blocks, section themes/positions, and site palette/fonts
-(including the Squarespace ≤5-color / ≤2-font limits) are reported
-unsupported or partial, never faked. Fixture/mock-tested only;
-live-verified = No.
+forecast, and the blueprint hash. It mutates nothing.
+
+`execute_design_section` (design-build Phase 2, 2026-12-31) executes
+**one** blueprint section per call: a new bottom section (appended below
+existing content, fixed white "Aa Light 1" theme, black text) carrying
+the first heading's words and/or the first text block as plain native
+Text Blocks, reusing only the grounded `add_text_section` editor
+selectors. Approval (elicitation) binds connection + site + page +
+blueprint hash + section + exact texts + remainder; a fresh snapshot is
+created and verified before any editor mutation (failure aborts); Save
+is verified by re-inspecting page sections; Publish is never clicked;
+executed/saved/published/verified are reported separately. **Grounding
+limit, stated plainly:** no heading-style control and no Button Block
+control exists in the editor automation or fixtures, so heading level/
+styling is not applied (heading = partial, words placed unstyled) and
+the button — like image/gallery/spacer/divider/code, extra blocks, and
+non-white themes — is returned as explicit remainder, never faked.
+Declined approval, blueprint-hash mismatch, snapshot failure, and
+sections with no executable heading/text fail closed. Its assessment
+stays honest against this matrix: only plain text placement is
+supported; Squarespace ≤5-color / ≤2-font limits are flagged in
+planning. Fixture/mock-verified only; live-verified = No.
 
 ## Other CMS platforms
 

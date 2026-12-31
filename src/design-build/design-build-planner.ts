@@ -176,7 +176,7 @@ export function planDesignBuild(input: {
         "page_id",
         `blueprintHash:${input.blueprintHash}`,
       ],
-      note: "This plan executed nothing. Any later build step needs explicit approval bound to the connection, site, page, and this exact blueprint hash; editing the blueprint changes the hash and invalidates approval. There is no design-build execution tool yet (Phase 2); supported steps are executable only through the existing add_text_section tool / workflow actions, each with its own approval and snapshot.",
+      note: "This plan executed nothing. Any later build step needs explicit approval bound to the connection, site, page, and this exact blueprint hash; editing the blueprint changes the hash and invalidates approval. execute_design_section (Phase 2) executes ONE section per call — first heading words and/or first text block as plain Text Blocks in a new bottom section, snapshot-first, Save verified, never Publish; heading styling and buttons remain remainder. Other supported steps run through add_text_section / workflow actions, each with its own approval and snapshot.",
     },
     executed: false,
     saved: false,
@@ -185,7 +185,7 @@ export function planDesignBuild(input: {
     liveVerified: false,
     notes: [
       "Planning only: the target page was inspected read-only; nothing was created, edited, saved, or published.",
-      "Capability assessment reflects the current capability matrix: only plain text placement (add_text_section / workflow add_text_block) is supported; heading, button, image, gallery, spacer, divider, and code blocks, section themes/positions, and site palette/fonts are unsupported today.",
+      "Capability assessment reflects the current capability matrix: only plain text placement (execute_design_section / add_text_section / workflow add_text_block) is supported; heading words are partial (placed unstyled, heading styling unsupported), and button, image, gallery, spacer, divider, and code blocks, section themes/positions, and site palette/fonts are unsupported today.",
       "Supported share counts fully supported items only (partial items do not count) and is a forecast, not a guarantee. Nothing here is live-verified.",
       ...assessment.warnings,
     ],

@@ -1,7 +1,11 @@
 # Design-Build Plan: Mockup/Instruction → ~80% Built Client Site
 
-Status: **plan only** (2026-12-31). This document defines the build phases; it
-implements nothing and changes no capability claims. Where this plan and
+Status: **Phases 1-2 implemented** (2026-12-31): Phase 1 blueprint/
+assessment/planner (`plan_design_build`) and the Phase 2 first execution
+slice (`execute_design_section`, heading words + text as plain Text
+Blocks in a new bottom section; heading styling and button unsupported
+remainder — no verified editor control exists for either). Later phases
+remain plan only. Where this plan and
 [capability-matrix.md](capability-matrix.md) disagree about what exists today,
 the matrix and the code win.
 

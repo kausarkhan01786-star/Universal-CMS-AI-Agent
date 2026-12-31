@@ -140,10 +140,26 @@ function resultPayload(result: Awaited<ReturnType<Client["callTool"]>>) {
 test("plan_design_build is connection-bound, read-only, and returns plan + gaps + hash", async () => {
   const { selection, runner, firstId, secondId } = await setupBound();
   const counter = { inspections: 0 };
+  const executorCalls: Array<Record<string, unknown>> = [];
   const server = new McpServer({ name: "design-build-test", version: "1.0.0" });
   registerDesignBuildTools(server, makePagesStub(counter), new BrowserOperationLock(), {
     runner,
     makePages: () => makePagesStub(counter),
+    makeExecutor: () =>
+      ({
+        execute: async (input: Record<string, unknown>) => {
+          executorCalls.push(input);
+          return {
+            status: "executed_with_remainder",
+            executed: true,
+            saved: true,
+            published: false,
+            verified: true,
+            liveVerified: false,
+            remainder: [{ kind: "button", summary: 'Button "Book now"' }],
+          };
+        },
+      }) as never,
   });
   const client = await connectClient(server);
   try {
@@ -152,6 +168,12 @@ test("plan_design_build is connection-bound, read-only, and returns plan + gaps 
     assert.ok(tool);
     assert.equal(tool.annotations?.readOnlyHint, true);
     assert.equal(tool.annotations?.destructiveHint, false);
+    const executeTool = listed.tools.find(
+      (candidate) => candidate.name === "execute_design_section",
+    );
+    assert.ok(executeTool);
+    assert.equal(executeTool.annotations?.readOnlyHint, false);
+    assert.equal(executeTool.annotations?.destructiveHint, true);
 
     // Fail closed: two connected connections, no selection, no explicit id.
     const ambiguous = await client.callTool({
@@ -214,6 +236,47 @@ test("plan_design_build is connection-bound, read-only, and returns plan + gaps 
       firstId,
     );
     assert.equal(counter.inspections, 2);
+
+    // execute_design_section: hash mismatch fails closed before the
+    // executor (and any browser/approval) is reached.
+    const mismatch = await client.callTool({
+      name: "execute_design_section",
+      arguments: {
+        website_id: "site-1",
+        page_id: "home",
+        blueprint,
+        section_id: "hero",
+        expected_blueprint_hash: "0".repeat(64),
+        connection_id: secondId,
+      },
+    });
+    assert.equal(mismatch.isError, undefined, JSON.stringify(mismatch));
+    const mismatchPayload = resultPayload(mismatch).result as Record<string, unknown>;
+    assert.equal(mismatchPayload.status, "blueprint_hash_mismatch");
+    assert.equal(mismatchPayload.executed, false);
+    assert.equal(executorCalls.length, 0);
+
+    // Bound execution runs on the explicit connection, scoped result.
+    const executed = await client.callTool({
+      name: "execute_design_section",
+      arguments: {
+        website_id: "site-1",
+        page_id: "home",
+        blueprint,
+        section_id: "hero",
+        expected_blueprint_hash: payload.blueprintHash,
+        connection_id: secondId,
+      },
+    });
+    assert.equal(executed.isError, undefined, JSON.stringify(executed));
+    const executedPayload = resultPayload(executed).result as Record<string, unknown>;
+    assert.equal(executedPayload.connectionId, secondId);
+    assert.equal(executedPayload.cms, "squarespace");
+    assert.equal(executedPayload.status, "executed_with_remainder");
+    assert.equal(executedPayload.published, false);
+    assert.equal(executorCalls.length, 1);
+    assert.equal(executorCalls[0]?.sectionId, "hero");
+    assert.equal(executorCalls[0]?.blueprintHash, payload.blueprintHash);
   } finally {
     await client.close();
     await server.close();

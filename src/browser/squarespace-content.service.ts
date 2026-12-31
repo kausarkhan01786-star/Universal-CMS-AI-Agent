@@ -18,6 +18,7 @@ import {
   type MutationAuthorization,
 } from "../approval/mutation-approval.js";
 import {
+  designSectionMutationProposal,
   nativeTextBlockMutationProposal,
   textSectionMutationPayload,
   textSectionMutationProposal,
@@ -531,6 +532,269 @@ export class SquarespaceContentService {
     }
   }
 
+  /**
+   * Design-build Phase 2 editor step: append ONE new bottom section
+   * carrying 1-2 plain native Text Blocks (heading words and/or body
+   * text), reusing only the grounded add_text_section selectors. No
+   * heading-style or Button Block control exists in code/fixtures, so
+   * none is attempted here; the executor reports those as remainder.
+   * Requires the active design-section approval (exact payload) and a
+   * pre-verified snapshot from the executor; Save only, never Publish.
+   * Final verification by re-inspection is the executor's job.
+   */
+  async buildDesignTextSection(input: {
+    readonly websiteId: string;
+    readonly pageId: string;
+    readonly blueprintHash: string;
+    readonly blueprintPageSlug: string;
+    readonly sectionId: string;
+    readonly blocks: readonly {
+      readonly kind: "heading" | "text";
+      readonly level?: number;
+      readonly text: string;
+      readonly source: string;
+    }[];
+    readonly remainder: readonly string[];
+    readonly snapshot: PageSnapshot;
+  }): Promise<{
+    saved: true;
+    explicitPublishClicked: false;
+    screenshots: { before: string; after: string };
+  }> {
+    if (!this.approval.hasActiveAuthorization()) {
+      throw new MutationApprovalError(
+        "unavailable",
+        "A valid design-section authorization is required before changing Squarespace content.",
+      );
+    }
+    if (input.blocks.length < 1 || input.blocks.length > 2) {
+      throw this.editorError(
+        "A design section build carries one heading and/or one text block (1-2 plain Text Blocks).",
+      );
+    }
+    this.navigationStates.clear();
+    const proposal = designSectionMutationProposal({
+      websiteId: input.websiteId,
+      pageId: input.pageId,
+      blueprintHash: input.blueprintHash,
+      blueprintPageSlug: input.blueprintPageSlug,
+      sectionId: input.sectionId,
+      blocks: input.blocks,
+      remainder: input.remainder,
+    });
+    const payload = proposal.payload as Record<string, unknown>;
+    for (const scope of ["content.section.create", "content.block.create"] as const) {
+      this.approval.assertAuthorized({
+        scope,
+        provider: proposal.provider,
+        websiteId: input.websiteId,
+        pageId: input.pageId,
+        action: proposal.action,
+        targetResource: proposal.targetResource,
+        payload,
+      });
+    }
+    const website = this.browser.getWebsite(input.websiteId);
+    this.assertConfirmedWebsite(website);
+    const pageRecord = await this.pages.getPageDetails(input.websiteId, input.pageId);
+    const homeUrl = this.assertHomePage(pageRecord, website, input.pageId);
+    this.assertSnapshotMatchesHome(input.snapshot, website, pageRecord, homeUrl);
+    const saveResult = await this.createBottomTextSection({
+      websiteId: input.websiteId,
+      pageId: input.pageId,
+      texts: input.blocks.map((block) => block.text),
+      backup: input.snapshot,
+      homeUrl,
+      execution: undefined,
+      assertSave: () =>
+        this.approval.assertAuthorized({
+          scope: "content.save",
+          provider: proposal.provider,
+          websiteId: input.websiteId,
+          pageId: input.pageId,
+          action: proposal.action,
+          targetResource: proposal.targetResource,
+          payload,
+        }),
+      saveAuthorization: {
+        pageId: input.pageId,
+        action: proposal.action,
+        targetResource: proposal.targetResource,
+        payload,
+      },
+    });
+    return {
+      saved: true,
+      explicitPublishClicked: false,
+      screenshots: saveResult.screenshots,
+    };
+  }
+
+  /**
+   * Shared grounded editor flow behind add_text_section and
+   * execute_design_section: open the exact page, Add Section -> Add
+   * Blank (new bottom section), insert 1-2 native Text Blocks via
+   * Add Block -> Text, fill exact text, fixed black text on the white
+   * "Aa Light 1" theme, Save (never Publish). The rendered sections
+   * must match the verified backup before anything is clicked.
+   * Callers own approval assertions, snapshot creation, and final
+   * re-inspection verification.
+   */
+  private async createBottomTextSection(args: {
+    websiteId: string;
+    pageId: string;
+    texts: readonly string[];
+    backup: PageSnapshot;
+    homeUrl: string;
+    execution?: BrowserExecutionContext | undefined;
+    assertSave: () => void;
+    saveAuthorization: {
+      pageId: string;
+      action: string;
+      targetResource: string;
+      payload: Record<string, unknown>;
+    };
+  }): Promise<{ screenshots: { before: string; after: string } }> {
+    const execution = args.execution;
+    // Never start content mutation from a Settings route. The exact resolved
+    // Home URL is the only content-editor entry point for this operation.
+    const editorUrl = args.homeUrl;
+    execution?.startStage("editor_setup");
+    execution?.checkpoint();
+    execution?.beforeBrowserAction();
+    await this.browser.openWebsiteUrl(args.websiteId, editorUrl, execution);
+    const page = await this.browser.getCurrentPage();
+    await this.assertPageUrl(page, editorUrl);
+    this.assertNavigationProgress(`published:${page.url()}`);
+    execution?.recordDomInspection();
+    await this.assertPublishedHomePreview(page);
+    await this.clickOne(
+      page.getByRole("button", { name: "Edit", exact: true }),
+      "Edit",
+      execution,
+    );
+    await this.waitForEditor(page, execution);
+    this.assertNavigationProgress(`editor:${page.url()}`);
+    execution?.endStage("editor_setup");
+
+    execution?.startStage("section_creation");
+    execution?.recordDomInspection();
+    const frame = await this.findHomeFrame(page, args.homeUrl);
+    const sectionsBefore = frame.locator(SECTION_SELECTOR);
+    const initialSectionCount = await this.inspectCount(sectionsBefore, execution);
+    execution?.recordDomInspection();
+    const observedSectionIds = await sectionsBefore.evaluateAll((sections) =>
+      sections.map((section) => section.getAttribute("data-section-id")),
+    );
+    const backupSectionIds = args.backup.sections.map((section) => section.id);
+    const observedStartsAt = backupSectionIds.length - observedSectionIds.length;
+    const observedMatchesFullBackup =
+      observedSectionIds.length === backupSectionIds.length &&
+      observedSectionIds.every((sectionId, index) => sectionId === backupSectionIds[index]);
+    const observedMatchesBackupSuffix =
+      observedSectionIds.length > 0 &&
+      observedStartsAt >= 0 &&
+      observedSectionIds.every((sectionId, index) =>
+        sectionId !== null && sectionId === backupSectionIds[observedStartsAt + index]);
+    if (
+      backupSectionIds.some((sectionId) => sectionId === null) ||
+      (!observedMatchesFullBackup && !observedMatchesBackupSuffix)
+    ) {
+      throw this.editorError(
+        "The rendered Home sections do not match the fresh backup; no page content was changed.",
+      );
+    }
+    execution?.beforeBrowserAction();
+    await frame.locator("body").press("End");
+    execution?.recordDomInspection();
+    const addSectionButton = await this.resolveVisibleEnabledControl(
+      page,
+      ADD_SECTION_CONTROL_SELECTORS,
+      "Add Section",
+      execution,
+    );
+    await this.clickOne(addSectionButton, "Add Section", execution);
+    const sectionDialog = page.getByRole("dialog", { name: "Add a Section", exact: true });
+    await this.waitForLocator(sectionDialog, { state: "visible", timeout: this.timeoutMs }, execution);
+    const addBlank = sectionDialog.getByText("Add Blank", { exact: true });
+    await this.clickOne(addBlank, "Add Blank", execution);
+    await this.waitForLocator(sectionDialog, { state: "hidden", timeout: this.timeoutMs }, execution);
+    await this.waitForCount(frame.locator(SECTION_SELECTOR), initialSectionCount + 1, execution);
+    const newSection = frame.locator(SECTION_SELECTOR).last();
+    const newSectionTextCells = newSection.getByRole("gridcell", {
+      name: "Text",
+      exact: true,
+    });
+    if ((await this.inspectCount(newSectionTextCells, execution)) !== 0) {
+      throw this.editorError("The new blank section was not empty before adding its Text block.");
+    }
+    execution?.endStage("section_creation");
+
+    execution?.startStage("block_creation");
+    for (const [blockIndex, text] of args.texts.entries()) {
+      execution?.beforeBrowserAction();
+      await newSection.hover();
+      const addBlockButton = await this.resolveVisibleEnabledControl(
+        page,
+        ADD_BLOCK_CONTROL_SELECTORS,
+        "Add Block",
+        execution,
+      );
+      await this.clickOne(addBlockButton, "Add Block", execution);
+      const blockSelector = page.getByRole("region", { name: "Block Selector", exact: true });
+      await this.waitForLocator(blockSelector, { state: "visible", timeout: this.timeoutMs }, execution);
+      await this.clickOne(
+        blockSelector.getByRole("button", { name: "Text", exact: true }),
+        "Text block",
+        execution,
+      );
+      await this.waitForLocator(blockSelector, { state: "hidden", timeout: this.timeoutMs }, execution);
+      await this.waitForCount(newSectionTextCells, blockIndex + 1, execution);
+      const newTextCell = newSectionTextCells.nth(blockIndex);
+      execution?.beforeBrowserAction();
+      await newTextCell.click();
+      await this.clickOne(page.getByRole("button", { name: "Write", exact: true }), "Write", execution);
+      const editableText = newTextCell.getByRole("textbox");
+      await this.waitForLocator(editableText, { state: "visible", timeout: this.timeoutMs }, execution);
+      execution?.beforeBrowserAction();
+      await editableText.fill(text);
+      execution?.beforeBrowserAction();
+      await editableText.press("Control+A");
+      await this.applyBlackTextColor(page, execution);
+    }
+    execution?.endStage("block_creation");
+
+    execution?.startStage("style_application");
+    execution?.beforeBrowserAction();
+    await newSection.hover();
+    await this.openSectionSettings(page, execution);
+    await this.selectWhiteSectionTheme(page, execution);
+    for (const text of args.texts) {
+      await this.assertSectionColors(newSection, text, execution);
+    }
+    execution?.endStage("style_application");
+
+    execution?.startStage("save");
+    execution?.checkpoint();
+    args.assertSave();
+    const saveResult = await this.pages.savePageChanges(
+      args.websiteId,
+      false,
+      undefined,
+      execution,
+      args.saveAuthorization,
+    );
+    execution?.checkpoint();
+    execution?.endStage("save");
+    if (saveResult.published) {
+      throw new SquarespaceBrowserError(
+        "TEXT_SECTION_VERIFICATION_FAILED",
+        "Squarespace reported that the operation published changes; no further editor actions were taken.",
+      );
+    }
+    return { screenshots: saveResult.screenshots };
+  }
+
   private async runAddTextSection(
     rawInput: unknown,
     execution: BrowserExecutionContext,
@@ -590,151 +854,30 @@ export class SquarespaceContentService {
     );
     execution?.endStage("backup");
 
-    // Never start content mutation from a Settings route. The exact resolved
-    // Home URL is the only content-editor entry point for this operation.
-    const editorUrl = homeUrl;
-    execution?.startStage("editor_setup");
-    execution?.checkpoint();
-    execution?.beforeBrowserAction();
-    await this.browser.openWebsiteUrl(input.website_id, editorUrl, execution);
-    const page = await this.browser.getCurrentPage();
-    await this.assertPageUrl(page, editorUrl);
-    this.assertNavigationProgress(`published:${page.url()}`);
-    execution?.recordDomInspection();
-    await this.assertPublishedHomePreview(page);
-    await this.clickOne(
-      page.getByRole("button", { name: "Edit", exact: true }),
-      "Edit",
-      execution,
-    );
-    await this.waitForEditor(page, execution);
-    this.assertNavigationProgress(`editor:${page.url()}`);
-    execution?.endStage("editor_setup");
-
-    execution?.startStage("section_creation");
-    execution?.recordDomInspection();
-    const frame = await this.findHomeFrame(page, homeUrl);
-    const sectionsBefore = frame.locator(SECTION_SELECTOR);
-    const initialSectionCount = await this.inspectCount(sectionsBefore, execution);
-    execution?.recordDomInspection();
-    const observedSectionIds = await sectionsBefore.evaluateAll((sections) =>
-      sections.map((section) => section.getAttribute("data-section-id")),
-    );
-    const backupSectionIds = backup.sections.map((section) => section.id);
-    const observedStartsAt = backupSectionIds.length - observedSectionIds.length;
-    const observedMatchesFullBackup =
-      observedSectionIds.length === backupSectionIds.length &&
-      observedSectionIds.every((sectionId, index) => sectionId === backupSectionIds[index]);
-    const observedMatchesBackupSuffix =
-      observedSectionIds.length > 0 &&
-      observedStartsAt >= 0 &&
-      observedSectionIds.every((sectionId, index) =>
-        sectionId !== null && sectionId === backupSectionIds[observedStartsAt + index]);
-    if (
-      backupSectionIds.some((sectionId) => sectionId === null) ||
-      (!observedMatchesFullBackup && !observedMatchesBackupSuffix)
-    ) {
-      throw this.editorError(
-        "The rendered Home sections do not match the fresh backup; no page content was changed.",
-      );
-    }
-    execution?.beforeBrowserAction();
-    await frame.locator("body").press("End");
-    execution?.recordDomInspection();
-    const addSectionButton = await this.resolveVisibleEnabledControl(
-      page,
-      ADD_SECTION_CONTROL_SELECTORS,
-      "Add Section",
-      execution,
-    );
-    await this.clickOne(addSectionButton, "Add Section", execution);
-    const sectionDialog = page.getByRole("dialog", { name: "Add a Section", exact: true });
-    await this.waitForLocator(sectionDialog, { state: "visible", timeout: this.timeoutMs }, execution);
-    const addBlank = sectionDialog.getByText("Add Blank", { exact: true });
-    await this.clickOne(addBlank, "Add Blank", execution);
-    await this.waitForLocator(sectionDialog, { state: "hidden", timeout: this.timeoutMs }, execution);
-    await this.waitForCount(frame.locator(SECTION_SELECTOR), initialSectionCount + 1, execution);
-    const newSection = frame.locator(SECTION_SELECTOR).last();
-    const newSectionTextCells = newSection.getByRole("gridcell", {
-      name: "Text",
-      exact: true,
-    });
-    if ((await this.inspectCount(newSectionTextCells, execution)) !== 0) {
-      throw this.editorError("The new blank section was not empty before adding its Text block.");
-    }
-    execution?.beforeBrowserAction();
-    await newSection.hover();
-    const addBlockButton = await this.resolveVisibleEnabledControl(
-      page,
-      ADD_BLOCK_CONTROL_SELECTORS,
-      "Add Block",
-      execution,
-    );
-    await this.clickOne(addBlockButton, "Add Block", execution);
-    const blockSelector = page.getByRole("region", { name: "Block Selector", exact: true });
-    await this.waitForLocator(blockSelector, { state: "visible", timeout: this.timeoutMs }, execution);
-    await this.clickOne(
-      blockSelector.getByRole("button", { name: "Text", exact: true }),
-      "Text block",
-      execution,
-    );
-    await this.waitForLocator(blockSelector, { state: "hidden", timeout: this.timeoutMs }, execution);
-    await this.waitForCount(newSectionTextCells, 1, execution);
-    const newTextCell = newSectionTextCells.last();
-    execution?.beforeBrowserAction();
-    await newTextCell.click();
-    await this.clickOne(page.getByRole("button", { name: "Write", exact: true }), "Write", execution);
-    const editableText = newTextCell.getByRole("textbox");
-    await this.waitForLocator(editableText, { state: "visible", timeout: this.timeoutMs }, execution);
-    execution?.beforeBrowserAction();
-    await editableText.fill(input.text);
-    execution?.beforeBrowserAction();
-    await editableText.press("Control+A");
-    execution?.endStage("section_creation");
-
-    execution?.startStage("block_creation");
-    await this.applyBlackTextColor(page, execution);
-    execution?.endStage("block_creation");
-
-    execution?.startStage("style_application");
-    execution?.beforeBrowserAction();
-    await newSection.hover();
-    await this.openSectionSettings(page, execution);
-    await this.selectWhiteSectionTheme(page, execution);
-    await this.assertSectionColors(newSection, input.text, execution);
-    execution?.endStage("style_application");
-
-    execution?.startStage("save");
-    execution?.checkpoint();
-    this.approval.assertAuthorized({
-      scope: "content.save",
-      provider: proposalInput.provider,
+    const saveResult = await this.createBottomTextSection({
       websiteId: input.website_id,
       pageId: input.page_id,
-      action: proposalInput.action,
-      targetResource: proposalInput.targetResource,
-      payload: textSectionMutationPayload(input.text),
-    });
-    const saveResult = await this.pages.savePageChanges(
-      input.website_id,
-      false,
-      undefined,
+      texts: [input.text],
+      backup,
+      homeUrl,
       execution,
-      {
+      assertSave: () =>
+        this.approval.assertAuthorized({
+          scope: "content.save",
+          provider: proposalInput.provider,
+          websiteId: input.website_id,
+          pageId: input.page_id,
+          action: proposalInput.action,
+          targetResource: proposalInput.targetResource,
+          payload: textSectionMutationPayload(input.text),
+        }),
+      saveAuthorization: {
         pageId: input.page_id,
         action: proposalInput.action,
         targetResource: proposalInput.targetResource,
         payload: textSectionMutationPayload(input.text),
       },
-    );
-    execution?.checkpoint();
-    execution?.endStage("save");
-    if (saveResult.published) {
-      throw new SquarespaceBrowserError(
-        "TEXT_SECTION_VERIFICATION_FAILED",
-        "Squarespace reported that the operation published changes; no further editor actions were taken.",
-      );
-    }
+    });
     execution?.startStage("result_verification");
     execution?.recordDomInspection();
     const after = await this.pages.inspectPageSections(input.website_id, input.page_id);

@@ -215,7 +215,7 @@ test("enforces length and count caps", () => {
   assert.equal(validatePageBlueprint(missingSource).valid, false);
 });
 
-test("capability assessment is honest: only plain text placement is supported", () => {
+test("capability assessment is honest: only plain text placement is supported, heading partial", () => {
   const assessment = assessBlueprintCapability(validBlueprint(), {
     pageSlug: "/",
     existingTargetPage: true,
@@ -223,18 +223,32 @@ test("capability assessment is honest: only plain text placement is supported", 
   const byKind = (kind: string) =>
     assessment.items.filter((item) => item.blockKind === kind);
 
-  for (const kind of ["heading", "button", "image", "gallery", "spacer", "divider", "code"]) {
+  for (const kind of ["button", "image", "gallery", "spacer", "divider", "code"]) {
     assert.ok(byKind(kind).length > 0, kind);
     assert.ok(
       byKind(kind).every((item) => item.status === "unsupported" && item.via === "none"),
       `${kind} must stay unsupported`,
     );
   }
+  // Heading is partial only: words placed as unstyled plain text via
+  // execute_design_section; heading styling has no verified control.
+  const headingItems = byKind("heading");
+  assert.ok(headingItems.length > 0);
+  assert.ok(
+    headingItems.every(
+      (item) => item.status === "partial" && item.via === "execute_design_section",
+    ),
+  );
+  assert.ok(
+    headingItems.every((item) =>
+      item.reasons.join(" ").includes("Heading level/styling is unsupported"),
+    ),
+  );
   const textItems = byKind("text");
   assert.equal(textItems.length, 3);
   assert.ok(textItems.every((item) => item.status === "supported"));
   assert.ok(
-    textItems.some((item) => item.via === "add_text_section") &&
+    textItems.some((item) => item.via === "execute_design_section") &&
       textItems.some((item) => item.via === "workflow:add_text_block"),
   );
   assert.ok(textItems.every((item) => item.approvalRequired));

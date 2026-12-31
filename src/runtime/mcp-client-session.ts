@@ -23,6 +23,7 @@ import { registerContentTools } from "../tools/content-tools.js";
 import { registerDesignTools } from "../tools/design-tools.js";
 import { registerEditPlanExecutionTools } from "../tools/edit-plan-execution-tools.js";
 import { registerDesignBuildTools } from "../tools/design-build-tools.js";
+import { DesignSectionExecutor } from "../design-build/design-section-execution.js";
 import { registerHeroTools } from "../tools/hero-tools.js";
 import { registerNavigationSeoSettingsTools } from "../tools/navigation-seo-settings-tools.js";
 import { registerPagesTools } from "../tools/pages-tools.js";
@@ -401,7 +402,32 @@ export class McpClientSession {
       this.server,
       pages,
       lock,
-      boundRunner ? { runner: boundRunner, makePages } : undefined,
+      boundRunner
+        ? {
+            runner: boundRunner,
+            makePages,
+            makeExecutor: (boundBrowser) => {
+              const boundPages = makePages(boundBrowser);
+              const boundContent = makeContent(boundBrowser);
+              return new DesignSectionExecutor({
+                approval: this.mutationApproval,
+                backups: new PageBackupService(boundPages, boundBrowser),
+                editor: boundContent,
+                pages: boundPages,
+                verifyTarget: (websiteId, pageId) =>
+                  boundContent.verifyHomePageTarget(websiteId, pageId),
+              });
+            },
+          }
+        : undefined,
+      new DesignSectionExecutor({
+        approval: this.mutationApproval,
+        backups,
+        editor: content,
+        pages,
+        verifyTarget: (websiteId, pageId) =>
+          content.verifyHomePageTarget(websiteId, pageId),
+      }),
     );
     registerUnderstandingTools(
       this.server,

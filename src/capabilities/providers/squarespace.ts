@@ -487,13 +487,13 @@ export const squarespaceCapabilityBindings: readonly CmsCapabilityBinding[] = [
     ),
     create: operation(
       "IMPLEMENTED_BUT_UNVERIFIED",
-      ["add_text_section"],
+      ["add_text_section", "execute_design_section"],
       "browser_ui",
-      ["content.section.create", "content.save"],
+      ["content.section.create", "content.block.create", "content.save"],
       "required",
       ["exact inspected page and section IDs", "native Text Block ID returned by editor", "verified Save confirmation and fresh page inspection"],
       "manual_recovery",
-      ["Native editor selectors have fixture coverage only and have not been verified against a live Squarespace account."],
+      ["Native editor selectors have fixture coverage only and have not been verified against a live Squarespace account.", "execute_design_section builds one blueprint section as plain Text Blocks in a new bottom section; heading styling and button blocks are unsupported remainder, never faked."],
       [
         workflowOperation({
           workflowAction: "add_text_section",
@@ -593,13 +593,13 @@ export const squarespaceCapabilityBindings: readonly CmsCapabilityBinding[] = [
     ),
     create: operation(
       "IMPLEMENTED_BUT_UNVERIFIED",
-      ["add_text_section"],
+      ["add_text_section", "execute_design_section"],
       "browser_ui",
-      ["content.section.create", "content.save"],
+      ["content.section.create", "content.block.create", "content.save"],
       "required",
       ["exact inspected section ID", "native Text Block insertion", "Save confirmation and fresh section inspection"],
       "manual_recovery",
-      ["Only Text Block insertion into an existing identified section is supported; creating or reordering sections is not part of this operation."],
+      ["Only a new bottom section carrying plain Text Blocks can be created; section position/reorder, heading styling, and button blocks are unsupported."],
       [],
       ["add_text_section", "add_text_block"],
     ),

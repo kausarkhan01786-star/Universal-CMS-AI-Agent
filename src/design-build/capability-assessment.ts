@@ -14,6 +14,14 @@ import type {
  * - `add_text_section` (MCP tool): one native Text Block (max 500 chars)
  *   in a NEW BOTTOM section, fixed black text on the white "Aa Light 1"
  *   theme, approval-bound, snapshot-first, Save verified, never Publish.
+ * - `execute_design_section` (MCP tool, Phase 2): ONE blueprint section
+ *   as a new bottom section carrying the first heading's words and/or
+ *   first text block as plain native Text Blocks, approval-bound to
+ *   connection+site+page+blueprint hash, snapshot-first, Save verified
+ *   by re-inspection, never Publish. Heading level/styling and button
+ *   blocks have no verified editor control in code/fixtures, so heading
+ *   is only partial (words placed unstyled) and button stays
+ *   unsupported remainder — never faked.
  * - Workflow-only actions (no standalone MCP tool, executed through
  *   `execute_website_workflow` / `execute_edit_plan`, approval required):
  *   `create_page`, `add_text_block` (native Text Block in an existing
@@ -35,6 +43,7 @@ export const TEXT_MUTATION_MAX_LENGTH = 500;
 export type SupportStatus = "supported" | "partial" | "unsupported";
 
 export type AssessmentVia =
+  | "execute_design_section"
   | "add_text_section"
   | "workflow:add_text_block"
   | "workflow:create_page"
@@ -287,10 +296,12 @@ function assessPage(
 }
 
 /**
- * A section can be created today only in the narrow `add_text_section`
- * sense: a new bottom section carrying one plain text block of at most
- * 500 chars. Position, ordering relative to existing content beyond
- * "bottom", and theme choice are not controllable.
+ * A section can be created today only in the narrow design-build sense:
+ * a new bottom section (execute_design_section) carrying the first
+ * heading's words and/or the first plain text block (max 500 chars) as
+ * plain native Text Blocks. Position, ordering relative to existing
+ * content beyond "bottom", heading styling, and theme choice are not
+ * controllable.
  */
 function sectionCarrierText(section: BlueprintSection): number {
   return section.blocks.findIndex(
@@ -301,6 +312,12 @@ function sectionCarrierText(section: BlueprintSection): number {
   );
 }
 
+function sectionCarrierHeading(section: BlueprintSection): number {
+  return section.blocks.findIndex(
+    (block) => block.kind === "heading" && block.source !== "placeholder",
+  );
+}
+
 function assessSection(
   page: BlueprintPage,
   section: BlueprintSection,
@@ -308,17 +325,18 @@ function assessSection(
   warnings: string[],
 ): void {
   const carrierIndex = sectionCarrierText(section);
+  const headingIndex = sectionCarrierHeading(section);
   const sectionId = `page:${page.slug}/section:${section.id}`;
-  if (carrierIndex >= 0) {
+  if (carrierIndex >= 0 || headingIndex >= 0) {
     items.push({
       id: sectionId,
       kind: "section",
       status: "partial",
       summary: `Create section "${section.id}"${section.kind ? ` (${section.kind})` : ""} on ${page.slug}`,
       reasons: [
-        "Only a new BOTTOM section can be created, via add_text_section carrying one plain text block. Section position/reorder and layout are unsupported; the section lands below existing page content.",
+        "Only a new BOTTOM section can be created, via execute_design_section carrying the first heading's words and/or first plain text block as plain native Text Blocks. Section position/reorder and layout are unsupported; the section lands below existing page content.",
       ],
-      via: "add_text_section",
+      via: "execute_design_section",
       approvalRequired: true,
     });
   } else {
@@ -328,7 +346,7 @@ function assessSection(
       status: "unsupported",
       summary: `Create section "${section.id}"${section.kind ? ` (${section.kind})` : ""} on ${page.slug}`,
       reasons: [
-        "Section creation is unsupported without a plain text block (max 500 chars, real copy) to carry it: the only section-creating operation is add_text_section. Generic section creation (create_section) is NOT_IMPLEMENTED.",
+        "Section creation is unsupported without a real heading or plain text block (max 500 chars, real copy) to carry it: execute_design_section/add_text_section are the only section-creating operations. Generic section creation (create_section) is NOT_IMPLEMENTED.",
       ],
       via: "none",
       approvalRequired: false,
@@ -340,16 +358,16 @@ function assessSection(
       (section.theme === undefined || section.theme === "light") &&
       (section.background === undefined ||
         section.background.toUpperCase() === "#FFFFFF");
-    if (matchesFixedTheme && carrierIndex >= 0) {
+    if (matchesFixedTheme && (carrierIndex >= 0 || headingIndex >= 0)) {
       items.push({
         id: `${sectionId}/theme`,
         kind: "section-theme",
         status: "partial",
         summary: `Section "${section.id}" light/white theme`,
         reasons: [
-          "add_text_section always applies the fixed white \"Aa Light 1\" theme with black text, which happens to match this request; the theme is not selectable, and section theme mutation (style_section) is otherwise unsupported.",
+          "execute_design_section always applies the fixed white \"Aa Light 1\" theme with black text, which happens to match this request; the theme is not selectable, and section theme mutation (style_section) is otherwise unsupported.",
         ],
-        via: "add_text_section",
+        via: "execute_design_section",
         approvalRequired: true,
       });
     } else {
@@ -359,7 +377,7 @@ function assessSection(
         status: "unsupported",
         summary: `Section "${section.id}" theme${section.theme ? ` "${section.theme}"` : ""}${section.background ? ` background ${section.background}` : ""}`,
         reasons: [
-          "Section theme/background mutation is unsupported (style_section is UNSUPPORTED_OR_RESTRICTED). The only section-creating operation applies a fixed white theme; arbitrary per-section backgrounds are not available.",
+          "Section theme/background mutation is unsupported (style_section is UNSUPPORTED_OR_RESTRICTED). The section-creating operations apply a fixed white theme; arbitrary per-section backgrounds are not available.",
         ],
         via: "none",
         approvalRequired: false,
@@ -368,7 +386,7 @@ function assessSection(
   }
 
   section.blocks.forEach((block, blockIndex) => {
-    assessBlock(page, section, block, blockIndex, carrierIndex, items, warnings);
+    assessBlock(page, section, block, blockIndex, carrierIndex, headingIndex, items, warnings);
   });
 }
 
@@ -378,6 +396,7 @@ function assessBlock(
   block: BlueprintBlock,
   blockIndex: number,
   carrierIndex: number,
+  headingIndex: number,
   items: AssessmentItem[],
   warnings: string[],
 ): void {
@@ -422,12 +441,12 @@ function assessBlock(
           status: "supported",
           summary: `Text block in section "${section.id}"`,
           reasons: [
-            "Placeable via add_text_section as the text block of a new bottom section (approval-bound, snapshot-first, Save verified, never Publish).",
+            "Placeable via execute_design_section as a plain native Text Block in a new bottom section (approval-bound to blueprint hash, snapshot-first, Save verified by re-inspection, never Publish).",
           ],
-          via: "add_text_section",
+          via: "execute_design_section",
           approvalRequired: true,
         });
-      } else if (carrierIndex >= 0) {
+      } else if (carrierIndex >= 0 || headingIndex >= 0) {
         items.push({
           ...base,
           status: "supported",
@@ -463,17 +482,41 @@ function assessBlock(
           `Heading block ${id} is AI-proposed copy, not client copy; it needs Kausar's approval before any build.`,
         );
       }
+      if (block.source === "placeholder") {
+        items.push({
+          ...base,
+          status: "partial",
+          summary: `Heading (level ${block.level}) in section "${section.id}" (placeholder copy)`,
+          reasons: [
+            "Needs input: heading copy is marked placeholder (Not Provided / Needs Clarification). Heading styling is also unsupported: no verified heading style control exists.",
+          ],
+          via: "none",
+          approvalRequired: false,
+        });
+        return;
+      }
+      if (blockIndex === headingIndex) {
+        items.push({
+          ...base,
+          status: "partial",
+          summary: `Heading (level ${block.level}) in section "${section.id}"`,
+          reasons: [
+            "Partial: execute_design_section places the heading words as an unstyled plain native Text Block in a new bottom section (approval-bound, snapshot-first, Save verified, never Publish). Heading level/styling is unsupported — no verified heading style control exists in the editor automation or fixtures — so this is not counted as supported; Kausar applies the heading style during polish.",
+          ],
+          via: "execute_design_section",
+          approvalRequired: true,
+        });
+        return;
+      }
       items.push({
         ...base,
-        status: "unsupported",
+        status: "partial",
         summary: `Heading (level ${block.level}) in section "${section.id}"`,
         reasons: [
-          block.source === "placeholder"
-            ? "Needs input: heading copy is marked placeholder (Not Provided / Needs Clarification). Heading block creation/styling is also unsupported: only plain native Text Blocks can be created, with no verified heading style control."
-            : "Heading block creation/styling is unsupported: only plain native Text Blocks can be created, with no verified heading style control. Placing the words as unstyled text would be an approximation requiring explicit approval and is not counted as supported.",
+          "Partial: only the first heading of a section is executed per execute_design_section call, and heading styling is unsupported (no verified heading style control). Its words could be added later as plain text via the workflow action add_text_block into an existing inspected section.",
         ],
-        via: "none",
-        approvalRequired: false,
+        via: "workflow:add_text_block",
+        approvalRequired: true,
       });
       return;
     }
@@ -483,7 +526,7 @@ function assessBlock(
         status: "unsupported",
         summary: `Button "${block.label}" in section "${section.id}"`,
         reasons: [
-          "Button block creation/editing is unsupported (edit_button is UNSUPPORTED_OR_RESTRICTED; buttons appear only in hero plans). No native Button Block editor operation is verified.",
+          "Button block creation/editing is unsupported (edit_button is UNSUPPORTED_OR_RESTRICTED; buttons appear only in hero plans). No native Button Block editor operation or selector is verified in code/fixtures; execute_design_section returns the button as remainder and never fakes it as text.",
         ],
         via: "none",
         approvalRequired: false,

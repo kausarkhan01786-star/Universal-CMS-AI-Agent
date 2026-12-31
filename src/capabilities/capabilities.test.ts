@@ -190,7 +190,7 @@ test("eligibility requires verified implementation, permissions, approval, and v
     },
   ]);
   const permissionContext = {
-    grantedPermissions: ["content.section.create", "content.save"],
+    grantedPermissions: ["content.section.create", "content.block.create", "content.save"],
   };
   const verifiedContext = {
     ...permissionContext,

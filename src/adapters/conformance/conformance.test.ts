@@ -170,7 +170,7 @@ test("registry distinguishes MCP tools from workflow actions", () => {
 
   const contentCreate = capabilityRegistry
     .getCapability("squarespace", "website.content")?.operations.create;
-  assert.deepEqual(contentCreate?.toolNames, ["add_text_section"]);
+  assert.deepEqual(contentCreate?.toolNames, ["add_text_section", "execute_design_section"]);
   assert.ok(contentCreate?.workflowActionNames.includes("add_text_block"));
 
   const contentUpdate = capabilityRegistry

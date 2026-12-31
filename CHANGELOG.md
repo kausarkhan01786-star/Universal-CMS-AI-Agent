@@ -9,6 +9,26 @@ still pre-1.0 and no adapter is live-verified yet.
 Version proposal: bump `0.1.0` → `0.2.0` when Milestone 5 live
 validation passes. Do not publish until then; keep `private: true`.
 
+### Design-build Phase 2 — first execution slice (2026-12-31)
+- New MCP tool `execute_design_section`: executes ONE Page Blueprint
+  section as a new bottom section carrying the first heading's words
+  and/or first text block as plain native Text Blocks (fixed white
+  theme), reusing only the grounded `add_text_section` editor
+  selectors. Approval-bound to connection + site + page + blueprint
+  hash + section + exact texts + remainder (elicitation proposal shows
+  the exact heading/text, target page, appends-below-existing warning,
+  and what will NOT be built); fresh snapshot created and verified
+  before any editor mutation (failure aborts); Save verified by
+  re-inspecting page sections; never Publish; executed / saved /
+  published / verified reported separately.
+- Honest grounding limit: no heading-style control and no Button Block
+  control exists in code/fixtures, so heading styling is not applied
+  (assessment: heading partial, words unstyled) and the button — plus
+  image/gallery/spacer/divider/code, extra blocks, non-white themes —
+  is returned as explicit remainder, never faked. Declined approval,
+  blueprint-hash mismatch, and non-executable sections fail closed.
+  Fixture/mock-verified only; not live-verified.
+
 ### Design-build Phase 1 — Page Blueprint foundation (2026-12-31)
 - New `src/design-build/`: typed Page Blueprint v1 schema + strict
   validator (unknown fields/block kinds rejected, caps, duplicate and
