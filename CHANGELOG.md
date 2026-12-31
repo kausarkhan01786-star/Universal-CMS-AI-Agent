@@ -9,6 +9,13 @@ still pre-1.0 and no adapter is live-verified yet.
 Version proposal: bump `0.1.0` → `0.2.0` when Milestone 5 live
 validation passes. Do not publish until then; keep `private: true`.
 
+### Design-build plan (2026-12-31)
+- Docs: `docs/design-build-plan.md` defines the phased plan for
+  mockup/instruction → ~80% built client site (Squarespace first):
+  Page Blueprint, capability assessment, approval-bound section builds,
+  screenshot-compare loop, honest limits. Plan only; no code or
+  capability changes.
+
 ### Milestone 10 — hardening (2026-12-08)
 - Security review with fixes: WordPress requires https (loopback
   excepted), Squarespace Commerce client refuses redirects, empty
