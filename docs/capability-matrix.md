@@ -150,7 +150,7 @@ there is no standalone MCP tool with those names.
 | `seo.management` | read | `inspect_page_seo` | Conditional (implemented + fixture/unit-tested; not live-verified) (`IMPLEMENTED_AND_TESTED`) | yes | `inspect_page_seo` | not required | seo_inspection | not_live_verified | — |
 | `navigation.management` | update | `manage_navigation` | Unsupported (`UNSUPPORTED_OR_RESTRICTED`) | no | — | not required | none | not_applicable | Navigation mutations are not connected to a verified workflow operation. |
 
-## MCP tool inventory (80 registered tools)
+## MCP tool inventory (81 registered tools)
 
 Connection binding below is what the code does when the production session
 wiring supplies a connection adapter. Without an adapter (legacy/direct
@@ -173,7 +173,22 @@ result shape.
 | Settings execution status (1) | `get_settings_execution_status` | n/a (read-only report) | n/a — settings mutation execution is **disabled** in code ("Atomic provider execution is not integrated") | n/a |
 | Commerce reads (6) | `get_commerce_capabilities`, `list_products`, `get_product_details`, `list_inventory`, `list_orders`, `list_discounts` | **No — legacy/env-configured**: uses `SQUARESPACE_API_KEY` + `SQUARESPACE_SITE_ID` from the process environment, not the selected connection; refused while a non-legacy connection is selected | Never (read-only API) | No |
 | Hero planning (2) | `plan_squarespace_hero`, `plan_squarespace_hero_operator` | n/a (planning only, no browser/account access) | Never | n/a |
+| Design-build planning (1) | `plan_design_build` | Yes (validates a Page Blueprint, then inspects the target page read-only on the selected connection; result carries connectionId and cms) | Never for planning (read-only; any later build step needs approval bound to connection/site/page/blueprint hash) | No |
 | Diagnostic (1) | `test_human_approval_prompt` | n/a (host elicitation diagnostic; issues no approval) | n/a | n/a |
+
+`plan_design_build` (design-build Phase 1, 2026-12-31; see
+[design-build-plan.md](design-build-plan.md)) is **planning only**: it
+validates a Page Blueprint (strict schema, secret rejection), inspects the
+target page read-only, and returns an ordered plan with per-item
+supported/partial/unsupported assessment, gaps/remainder, supported-share
+forecast, and the blueprint hash. It mutates nothing and there is no
+design-build execution tool yet. Its assessment is honest against this
+matrix: only plain text placement (`add_text_section`, workflow
+`add_text_block`) is supported; heading/button/image/gallery/spacer/
+divider/code blocks, section themes/positions, and site palette/fonts
+(including the Squarespace ≤5-color / ≤2-font limits) are reported
+unsupported or partial, never faked. Fixture/mock-tested only;
+live-verified = No.
 
 ## Other CMS platforms
 

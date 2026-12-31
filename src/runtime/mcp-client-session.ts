@@ -22,6 +22,7 @@ import { registerCommerceTools } from "../tools/commerce-tools.js";
 import { registerContentTools } from "../tools/content-tools.js";
 import { registerDesignTools } from "../tools/design-tools.js";
 import { registerEditPlanExecutionTools } from "../tools/edit-plan-execution-tools.js";
+import { registerDesignBuildTools } from "../tools/design-build-tools.js";
 import { registerHeroTools } from "../tools/hero-tools.js";
 import { registerNavigationSeoSettingsTools } from "../tools/navigation-seo-settings-tools.js";
 import { registerPagesTools } from "../tools/pages-tools.js";
@@ -396,6 +397,12 @@ export class McpClientSession {
         : undefined,
     );
     registerHeroTools(this.server);
+    registerDesignBuildTools(
+      this.server,
+      pages,
+      lock,
+      boundRunner ? { runner: boundRunner, makePages } : undefined,
+    );
     registerUnderstandingTools(
       this.server,
       browser,

@@ -9,6 +9,22 @@ still pre-1.0 and no adapter is live-verified yet.
 Version proposal: bump `0.1.0` → `0.2.0` when Milestone 5 live
 validation passes. Do not publish until then; keep `private: true`.
 
+### Design-build Phase 1 — Page Blueprint foundation (2026-12-31)
+- New `src/design-build/`: typed Page Blueprint v1 schema + strict
+  validator (unknown fields/block kinds rejected, caps, duplicate and
+  unresolved-asset checks, credentials/secrets rejected without echoing
+  values, canonical SHA-256 blueprint hash), capability assessment
+  (per-item supported/partial/unsupported against the current matrix —
+  only plain text placement is supported; Squarespace ≤5-color / ≤2-font
+  limits flagged), and an ordered design-build planner with
+  gaps/remainder and supported-share forecast.
+- New MCP tool `plan_design_build`: connection-bound like the discovery
+  tools (explicit `connection_id` > session selection > unique connected,
+  else fail closed), inspects the target page read-only, returns plan +
+  gaps + blueprint hash. Planning only — no mutation, save, or publish,
+  no approval needed for planning; no design-build execution tool yet.
+  Fixture/mock-tested only; not live-verified.
+
 ### Design-build plan (2026-12-31)
 - Docs: `docs/design-build-plan.md` defines the phased plan for
   mockup/instruction → ~80% built client site (Squarespace first):
